@@ -10,6 +10,10 @@ What it shows, per tracked account:
   next to Valve's actual MVP / Key Player result. The model is explained on the `/model` page
   and derived in `research/mvp-115701682/REPORT.md`
 - your score against the match's MVP score over time, and per-hero results
+- a **score for length**, which is this site's own: the same score with each stat compared to
+  games of the same length on the hero. Valve's score counts match totals, so it rises with game
+  length for everyone in a match; the one for length makes your matches comparable with each
+  other, and the player page sets each against your own average
 
 ## How it works
 
@@ -20,11 +24,12 @@ from Valve through a Steam account of your own that the players add as a friend.
 | Job | Default interval | What it does |
 |---|---|---|
 | Account sync | 15 min | With the fetcher: completes history-only matches whose salts deadlock-api already has (free). Without it: fetches new matches of every tracked account (all 12 players) from `api.deadlock-api.com/v1/matches/metadata` |
-| Hero baselines | daily | Samples 30,000 recent matches spread over the last 7 days and stores per-hero mean/SD for each scored stat |
+| Hero baselines | daily | Samples 30,000 recent matches spread over the last 7 days and stores per-hero mean/SD for each scored stat, overall and for 8 groups of game length |
 | Heroes / profiles | daily / each sync | Hero names and icons; Steam persona names and avatars |
 
 Each match is scored against the baseline snapshot computed right after it, so old matches
-keep the baselines of their own patch. Baselines always come from
+keep the baselines of their own patch (matches older than the first baselines by game length
+use those first ones for the score for length). Baselines always come from
 [deadlock-api.com](https://deadlock-api.com). Without the fetcher, tracked matches do too, but
 it only has the matches it happened to collect, usually 30–90 minutes after they end.
 

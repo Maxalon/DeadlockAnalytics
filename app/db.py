@@ -110,6 +110,20 @@ CREATE TABLE IF NOT EXISTS hero_baselines (
     PRIMARY KEY (snapshot_id, hero_id, stat)
 );
 
+-- The same per game length, for the length-adjusted score: matches of the snapshot split into
+-- buckets of equal size by length, shortest first. Snapshots from before this was stored have none.
+CREATE TABLE IF NOT EXISTS hero_length_baselines (
+    snapshot_id     INTEGER NOT NULL REFERENCES baseline_snapshots(snapshot_id) ON DELETE CASCADE,
+    hero_id         INTEGER NOT NULL,
+    stat            TEXT NOT NULL,
+    bucket          INTEGER NOT NULL,
+    n               INTEGER NOT NULL,
+    duration_s      REAL NOT NULL,                -- average length of the hero's games in the bucket
+    mean            REAL NOT NULL,
+    sd              REAL NOT NULL,
+    PRIMARY KEY (snapshot_id, hero_id, stat, bucket)
+);
+
 -- Steam names and avatars of everyone in a stored match (not only tracked accounts), for the
 -- match pages. Filled in the background from deadlock-api, then the bot's Steam connection.
 CREATE TABLE IF NOT EXISTS players (

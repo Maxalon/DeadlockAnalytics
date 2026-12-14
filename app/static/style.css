@@ -63,7 +63,8 @@ table.match .c-player { width: 210px; }
 table.match .c-rank { width: 130px; }
 table.match .c-rec { width: 96px; }
 .rec { white-space: nowrap; }
-table.match .c-score { width: 70px; }
+table.match .c-score { width: 124px; }
+.score-cell .adj { display: block; white-space: nowrap; }
 table.match .c-mvp { width: 84px; }
 .name-row { display: flex; align-items: center; gap: 2px; min-width: 0; margin-top: 3px; }
 .name-row .player-line { min-width: 0; margin-top: 0; }
@@ -93,22 +94,22 @@ details.notes ul { padding-left: 1.2em; }
   table.match, table.match tbody { display: block; }
   table.match { max-width: 680px; }
   table.match thead { display: none; }
-  table.match tr { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px 6px; padding: 10px 12px;
+  table.match tr { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px 6px; padding: 10px 12px;
     border-bottom: 1px solid var(--border); }
   table.match tbody tr:last-child { border-bottom: none; }
   table.match td { padding: 0; border: none; }
-  table.match td.player-cell { grid-column: 1 / 5; grid-row: 1; min-width: 0; }
+  table.match td.player-cell { grid-column: 1 / 7; grid-row: 1; min-width: 0; }
   table.match tr.tracked { background: var(--tracked); }
   table.match tr.tracked td { background: none; }
-  table.match td.score-cell { grid-column: 5; grid-row: 1; align-self: center; text-align: right; font-size: 1.05rem; }
-  table.match td.rank { grid-column: 6; grid-row: 1; align-self: center; text-align: right; white-space: normal; }
-  table.match td.skill-cell { grid-column: 1 / 4; grid-row: 2; }
-  table.match td.rec-cell { grid-column: 4 / 7; grid-row: 2; text-align: right; font-size: .82rem; }
-  table.match td.stat { grid-row: 3; text-align: center; margin-top: 4px; }
+  table.match td.score-cell { grid-column: 7 / 11; grid-row: 1; align-self: center; text-align: right; font-size: 1.05rem; }
+  table.match td.rank { grid-column: 11 / 13; grid-row: 1; align-self: center; text-align: right; white-space: normal; }
+  table.match td.skill-cell { grid-column: 1 / 7; grid-row: 2; }
+  table.match td.rec-cell { grid-column: 7 / 13; grid-row: 2; text-align: right; font-size: .82rem; }
+  table.match td.stat { grid-column: span 2; grid-row: 3; text-align: center; margin-top: 4px; }
   table.match td.stat::before { content: attr(data-label); display: block; font-size: .7rem; color: var(--muted); }
   table.match .v-full { display: none; }
   table.match .v-short { display: inline; }
-  table.match .z { font-size: .72rem; }
+  table.match .z, table.match .adj { font-size: .72rem; }
   table.match .model-note { font-size: .7rem; }
 }
 .avatar { border-radius: 4px; flex: none; }
@@ -138,7 +139,7 @@ td.rank { white-space: nowrap; }
 .chart .axis { fill: var(--muted); font-size: 11px; }
 .chart .line { fill: none; stroke-width: 2; }
 .chart .you { stroke: var(--accent); }
-.chart .mvp-line { stroke: var(--muted); stroke-width: 1.25; stroke-dasharray: 3 3; }
+.chart .ref-line { stroke: var(--muted); stroke-width: 1.25; stroke-dasharray: 3 3; }
 .chart .dot { fill: var(--accent); }
 .chart .dot.mvp { fill: var(--mvp); }
 .chart .dot.key { fill: var(--surface); stroke: var(--key); stroke-width: 2; }
@@ -149,17 +150,19 @@ td.rank { white-space: nowrap; }
 .chart .focus-ring { fill: none; stroke: var(--text); stroke-width: 1.5; opacity: 0; }
 .chart.active .crosshair, .chart.active .focus-ring { opacity: 1; }
 .chart-tip { position: absolute; top: 8px; min-width: 190px; padding: 8px 10px; font-size: .82rem; line-height: 1.45;
-  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 16px rgb(0 0 0 / .25); pointer-events: none; }
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 16px rgb(0 0 0 / .25); pointer-events: none; z-index: 2; }
 .chart-tip .tip-head { font-weight: 600; }
 .chart-tip .tip-row { display: flex; align-items: center; gap: 6px; }
 .chart-tip .tip-row i { display: inline-block; flex: none; width: 14px; }
 .chart-tip .tip-row .dot-mvp, .chart-tip .tip-row .dot-key { width: 9px; margin: 0 2.5px; }
-.chart-tip .tip-hint { margin-top: 4px; font-size: .75rem; }
+.chart-tip .tip-note { margin-top: 4px; font-size: .75rem; }
+/* By touch the box holds the link to the match, so it takes taps. */
+.chart-tip .tip-open { display: flex; align-items: center; min-height: 40px; margin-top: 2px; font-weight: 600; pointer-events: auto; }
 .legend { display: flex; align-items: center; gap: 6px 14px; flex-wrap: wrap; color: var(--muted); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .legend i { display: inline-block; }
 .key-you { width: 18px; height: 2px; background: var(--accent); }
-.key-mvp { width: 18px; border-top: 1.5px dashed var(--muted); }
+.key-ref { width: 18px; border-top: 1.5px dashed var(--muted); }
 .dot-mvp { width: 9px; height: 9px; border-radius: 50%; background: var(--mvp); }
 .dot-key { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--key); }
 @media (max-width: 640px) { .card dl { grid-template-columns: repeat(2, 1fr); } }
@@ -172,10 +175,18 @@ table.matches tbody tr:hover td { background: var(--tracked); }
 .row-link { color: var(--text); }
 .row-link::after { content: ""; position: absolute; inset: 0; }
 table.matches td { vertical-align: middle; }
+.m-adj .vs { display: block; }
+.m-adj .lbl { display: none; }
+.explain { max-width: 70ch; }
+/* Between phone and desktop width the list has no room for every column. */
+@media (max-width: 860px) { .hide-md { display: none; } }
 @media (max-width: 640px) {
   .hide-sm { display: none; }
+  /* The details box sits under the chart: beside a match it would cover the chart it belongs to. */
+  .chart-tip { position: static; margin-top: 6px; box-shadow: none; }
   /*  hero ........... result  score
-      date · mode .... K/D/A   MVP   */
+      date · mode .... K/D/A   MVP
+      for its length +0.42 · +0.80 to your average   */
   table.matches, table.matches tbody { display: block; }
   table.matches thead { display: none; }
   table.matches tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 14px; padding: 10px 12px;
@@ -187,6 +198,11 @@ table.matches td { vertical-align: middle; }
   table.matches .m-score { grid-column: 3; grid-row: 1; }
   table.matches .m-kda { grid-column: 2; grid-row: 2; font-size: .85rem; }
   table.matches .m-badge { grid-column: 3; grid-row: 2; text-align: right; }
+  table.matches .m-adj { grid-column: 1 / -1; grid-row: 3; text-align: left; font-size: .85rem; color: var(--muted); }
+  table.matches .m-adj:empty { display: none; }
+  .m-adj .lbl { display: inline; }
+  .m-adj .vs { display: inline; font-size: inherit; }
+  .m-adj .vs::before { content: " · "; }
   .top nav { gap: 12px; font-size: .9rem; }
 }
 

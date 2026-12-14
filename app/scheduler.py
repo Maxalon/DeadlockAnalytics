@@ -5,7 +5,7 @@ import logging
 import threading
 import time
 
-from . import jobs
+from . import jobs, queries
 from .api import DeadlockApi
 from .config import Settings
 from .db import connect
@@ -154,7 +154,10 @@ class Scheduler:
                     except Exception as exc:
                         log.warning("game data check failed: %s", exc)
                         jobs._record(conn, "game_data", started, str(exc))
-                if self._due(conn, "baselines", self.settings.baseline_interval_s):
+                # Databases from before baselines by game length were stored: don't wait a day for them.
+                if self._due(conn, "baselines", self.settings.baseline_interval_s) or (
+                    queries.by_length_since(conn) is None and self._due(conn, "baselines", 3600)
+                ):
                     jobs.compute_baselines(conn, self.api, self.settings)
                 with self._lock:
                     only_accounts = bool(self._pending or self._match_queue)

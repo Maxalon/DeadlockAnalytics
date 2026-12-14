@@ -56,7 +56,7 @@
           <span class="v-full">{{ c.value|num }}</span><span class="v-short">{{ c.value|k }}</span><span class="z small">{{ score(c.contribution if c.z is not none else none) }}</span>
         </td>
         {% endfor %}
-        <td class="num score-cell"><strong>{{ score(p.score) }}</strong></td>
+        <td class="num score-cell"><strong>{{ score(p.score) }}</strong>{% if p.adjusted is not none %}<span class="adj small"><span class="muted">for length</span> {{ score(p.adjusted) }}</span>{% endif %}</td>
         <td class="rank">
           {%- set agrees = snapshot and p.mvp_rank and p.mvp_rank == p.predicted_rank %}
           {{ rank_badge(p.mvp_rank, agrees) }}
@@ -81,6 +81,7 @@
     <li>Stats: raw value, and below it the weighted hero-relative z-score it adds to the score (hover for the hero mean and SD).
     {% if snapshot %}Baselines: {{ snapshot.n_matches|num }} matches, {{ snapshot.window_start|dt }} → {{ snapshot.window_end|dt }}.{% else %}No baseline snapshot yet, so scores are blank.{% endif %}
     <a href="/model">How the score works</a>.</li>
+    <li>For length, under the score: the same score with each stat compared to games of this length on the player's hero, 0 being an average game. The score itself rises with game length for everyone, so this is the one to compare with other matches. <a href="/model#length">How it works</a>.</li>
     <li>Rank: the player's rank going into the match (ranked matches), else their rank looked up right after it, else their rank now (“now”).</li>
     <li>On hero: games on this hero before this match and the share won (not-scored ones left out). Tracked players' come from this site's own stored history, as do anyone's this site has more matches of than deadlock-api.
     Those marked * are counted from the matches deadlock-api has collected, which for most players is far from all: a rough sample, not a record.</li>

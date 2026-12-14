@@ -15,7 +15,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import charts, queries, scoring, theorycraft
+from . import charts, jobs, queries, scoring, theorycraft
 from .api import DeadlockApi
 from .config import Settings
 from .db import connect, init, transaction
@@ -25,6 +25,7 @@ from .scheduler import Scheduler
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 HERE = Path(__file__).parent
 PAGE_SIZE = 50
+TREND_MATCHES = 100  # the player page's charts, and the matches a player's own average is taken over
 
 
 def create_app(
@@ -206,7 +207,9 @@ def create_app(
         matches = queries.player_matches(db(), settings.database_path, account_id, PAGE_SIZE, (page - 1) * PAGE_SIZE)
         if account is None and not matches:
             raise HTTPException(404, "Account not tracked")
-        trend = list(reversed(queries.player_matches(db(), settings.database_path, account_id, 100)))
+        trend = list(reversed(queries.player_matches(db(), settings.database_path, account_id, TREND_MATCHES)))
+        average = queries.own_average(trend)
+        hero_names = {h: r["name"] for h, r in queries.heroes(db()).items()}
         return render(
             request,
             "player.html",
@@ -216,7 +219,10 @@ def create_app(
             page=page,
             page_size=PAGE_SIZE,
             heroes_played=queries.hero_summary(db(), account_id),
-            chart=charts.score_trend(trend, {h: r["name"] for h, r in queries.heroes(db()).items()}),
+            chart=charts.score_trend(trend, hero_names),
+            adjusted_chart=charts.adjusted_trend(trend, hero_names, average),
+            average=average,
+            trend_matches=TREND_MATCHES,
             syncing=account is not None and scheduler.is_syncing(account_id),
         )
 
@@ -253,7 +259,16 @@ def create_app(
     def model(request: Request):
         snap = queries.latest_snapshot(db())
         table = queries.snapshot_table(db(), snap["snapshot_id"]) if snap else []
-        return render(request, "model.html", snapshot=snap, table=table, stats=scoring.STATS)
+        return render(
+            request,
+            "model.html",
+            snapshot=snap,
+            table=table,
+            stats=scoring.STATS,
+            by_length_since=queries.by_length_since(db()),
+            trend_matches=TREND_MATCHES,
+            length_buckets=jobs.LENGTH_BUCKETS,
+        )
 
     @app.get("/theme")
     def set_theme(to: str = "dark", next: str = "/"):
