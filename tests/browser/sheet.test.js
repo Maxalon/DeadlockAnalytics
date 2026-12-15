@@ -301,6 +301,29 @@ test("reduced motion: no slide", async (t) => {
   assert.equal((await h.state()).open, false);
 });
 
+// Without a slide the sheet is at its open stop at once, so close() can come before the browser
+// has drawn a frame with it open (a slow device, a busy one). It must not wait for the backstop.
+test("reduced motion: closed before its first frame, it closes at once", async (t) => {
+  const h = await open(t, "/items", { ...PHONE, reducedMotion: "reduce" });
+  const closeAtOnce = () => h.page.evaluate((x) => new Promise((resolve) => {
+    Sheet.open(x);
+    const d = document.querySelector(".sheet-dialog");
+    const t0 = performance.now();
+    Sheet.close();
+    const tick = () => (d.open ? setTimeout(tick, 5) : resolve(performance.now() - t0));
+    tick();
+  }), SHORT);
+  for (const nth of ["first", "second"]) {  // the second time the sheet was off screen before, too
+    const ms = await closeAtOnce();
+    assert.ok(ms < 500, `${nth} time: closed after ${Math.round(ms)} ms`);
+  }
+  // and it opens and closes as usual afterwards
+  await h.show(SHORT);
+  await h.page.evaluate(() => Sheet.close());
+  await h.closed();
+  assert.deepEqual(h.errors, []);
+});
+
 test("a value's breakdown opens above the sheet and closes on its own", async (t) => {
   const h = await open(t);
   const id = await h.page.evaluate(() => DL.data.items.find((it) => it.tooltip.some((s) => [...s.big, ...s.lines].some((p) => p.calc))).id);

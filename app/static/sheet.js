@@ -134,7 +134,9 @@
     },
     close() {
       if (!parts?.dialog.open || parts.closing) return;
-      if (parts.scroller.scrollTop <= 0) return finish();  // nothing on screen to slide out
+      // Nothing on screen to slide out: still at the bottom, or (without a slide it is at its open
+      // stop at once) not drawn yet. Then no "left the screen" would ever be reported either.
+      if (parts.scroller.scrollTop <= 0 || !parts.shown) return finish();
       parts.closing = true;
       // On its way out nothing in it reacts: a second tap must not act again, and a finger
       // must not stop the slide (.closing, in the styles).
