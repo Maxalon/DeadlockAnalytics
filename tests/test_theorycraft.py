@@ -6,7 +6,7 @@ from pathlib import Path
 import httpx
 from fastapi.testclient import TestClient
 
-from app import db, gamedata, jobs
+from app import builds, db, gamedata, jobs
 from app.config import Settings
 from app.main import create_app
 
@@ -314,9 +314,10 @@ def test_publish_to_game(tmp_path):
     first = bot.published[0]
     assert first["hero_id"] == HAZE and first["name"] == "Pub" and "hero_build_id" not in first
     assert first["details"]["mod_categories"][0]["mods"] == [{"ability_id": TOXIC}]
-    # Each category gets the game's full-row width and no height: without a width the game
-    # draws a category one item wide and cuts the rest off.
-    assert all(cat["width"] == 1030 and "height" not in cat for cat in first["details"]["mod_categories"])
+    # Each category goes out with the size its items need: without one the game draws it one
+    # item wide and cuts the cards off under their icons.
+    sizes = [(cat["width"], cat["height"]) for cat in first["details"]["mod_categories"]]
+    assert sizes == [(176, 163), (176, 43)]  # one item under "Early lane"; "Late [optional]", empty
     c.post(f"/api/builds/{build_id}/publish")  # again: updates the same in-game build
     assert bot.published[1]["hero_build_id"] == 900 and bot.published[1]["version"] == 1
     assert editor_state(c.get(f"/planner/{build_id}").text)["game_build_id"] == 900
@@ -325,6 +326,28 @@ def test_publish_to_game(tmp_path):
     bid = refusing.post("/api/builds", json={"hero_id": HAZE, "name": "x", "details": details([])}).json()["id"]
     r = refusing.post(f"/api/builds/{bid}/publish")
     assert r.status_code == 429 and "used up" in r.json()["detail"]
+
+
+def test_category_sizes_for_the_game():
+    """The sizes are the ones the game's own "Compact" button writes into builds."""
+
+    def size(n, name="Core", description="", optional=False):
+        return builds.game_size({"name": name, "description": description, "optional": optional, "mods": [{}] * n})
+
+    assert [size(n) for n in (2, 3, 4, 7, 12)] == [(176, 163), (258, 163), (340, 163), (586, 163), (996, 163)]
+    # more than the panel holds side by side: rows of equal length
+    assert size(13) == (586, 283) and size(14) == (586, 283) and size(24) == (996, 283) and size(26) == (750, 403)
+    assert size(1) == (100, 163) and size(0) == (100, 43)
+    # A header wider than the cards widens the box, or it wraps and pushes the cards out of sight.
+    assert size(1, "3200 cutoff") == (176, 163)
+    assert size(1, "Early") == (100, 163) and size(1, "Early", optional=True) == (176, 163)
+    assert size(4, "Still laning?", "Ult | Range | Fire Rate | Opression") == (340, 163)
+    assert size(2, "Still laning?", "Ult | Range | Fire Rate | Opression") == (340, 163)
+    # Longer than the whole panel: full width, and taller by the lines the description wraps into.
+    width, height = size(3, "Early", "buy these in any order " * 20)
+    assert width == 996 and height > 163 and (height - 163) % 21 == 0
+    sized = builds.for_game({"mod_categories": [{"name": "A", "mods": [{"ability_id": 1}], "width": 5, "height": 5}]})
+    assert sized["mod_categories"][0] == {"name": "A", "mods": [{"ability_id": 1}], "width": 100, "height": 163}
 
 
 def test_publishing_needs_the_bot(tmp_path):

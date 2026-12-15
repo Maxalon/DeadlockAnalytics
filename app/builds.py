@@ -15,10 +15,12 @@ In the ability order, currency_type 2 is an ability unlock and 1 is ability poin
 shop suggests imbuing, and the one Quickbuy picks by itself.
 
 `width` and `height` are the size of a category's box in the game's shop, in the game's layout
-pixels; the game's own editor writes them when a category is dragged to a size. A category
-without a width shrinks to a single item with the rest cut off, so every build sent to the game
-needs one (`for_game`).
+pixels; the game's own editor writes them when a category is dragged to a size or compacted.
+Without a width a category shrinks to a single item, and without a height the item cards are
+cut off under their icon, so every build sent to the game gets both (`for_game`).
 """
+
+import math
 
 UNLOCK, POINTS = 2, 1
 TIER_COST = (1, 2, 5)  # ability points for T1, T2, T3
@@ -28,9 +30,21 @@ MAX_NAME = 64
 MAX_DESCRIPTION = 2000
 MAX_NOTE = 200
 DEFAULT_CATEGORIES = ("Early game", "Mid game", "Late game", "Situational")
-# What the game's editor gives a new category: the whole width of the build panel, and no height,
-# which makes the box as tall as its items need.
-GAME_CATEGORY_WIDTH = 1030.0
+# The size of a category's box in the game's shop, from the game's stylesheets
+# (citadel_shop_mod_view.css, citadel_shop_mods_build_category.css) and from what its "Compact"
+# button writes into builds: 176x163 for two items, 258x163 for three, 340x283 for eight in two rows.
+GAME_CARD = (82, 120)  # an item card, 76x114, with its 3px margin
+GAME_FRAME = (12, 43)  # the box around the cards: border and padding; in height also the header
+GAME_MAX_COLUMNS = 12  # cards side by side across the shop's build panel
+GAME_MIN_WIDTH = 100
+GAME_HEADER_LINE = 21  # one more line of text in a header
+GAME_OPTIONAL_TAG = 68  # the "OPTIONAL" tag after the name
+# Widths of the header's letters at the name's size (16px bold), fitted to headers measured in
+# the game's shop (within 3px on each), and the slack that covers the fit: a header that wraps
+# takes the height the cards need.
+_NARROW, _LOWER, _UPPER, _WIDE_LOWER, _WIDE_UPPER, _FULL = 4.25, 9.0, 10.25, 13.0, 13.25, 16.0
+_HEADER_SLACK = 6
+_DESCRIPTION_SCALE = 0.9  # the description is set at 15px semi-bold
 
 
 def details_of(build: dict) -> dict:
@@ -147,13 +161,63 @@ def clean_details(
     return {"mod_categories": cats, "ability_order": {"currency_changes": changes}}
 
 
+def _text_width(text: str) -> float:
+    """About how wide the game draws a category name, in its layout pixels."""
+    width = 0.0
+    for ch in text:
+        if ch in " iljtfrI.,:;!|'()[]/-":
+            width += _NARROW
+        elif ch in "mw":
+            width += _WIDE_LOWER
+        elif ch in "MW@%":
+            width += _WIDE_UPPER
+        elif ord(ch) >= 0x2E80:  # CJK and other full-width scripts
+            width += _FULL
+        elif ch.islower():
+            width += _LOWER
+        else:
+            width += _UPPER
+    return width
+
+
+def game_size(category: dict) -> tuple[float, float]:
+    """The width and height that show a category in the game's shop as its "Compact" button
+    would: every item card in full and no room to spare. Up to twelve items stand in one row,
+    more in rows of equal length. A box narrower than its header would wrap the header and push
+    the cards out of sight, so it is as wide as its name, "optional" tag and description need;
+    a header too long for the whole panel gets the height of its extra lines."""
+    n = len(category.get("mods") or [])
+    rows = math.ceil(n / GAME_MAX_COLUMNS)
+    columns = math.ceil(n / rows) if rows else 0
+
+    name = _text_width(str(category.get("name") or "")) + 16  # margins: 12 left, 4 right
+    tag = GAME_OPTIONAL_TAG if category.get("optional") else 0
+    description = _text_width(str(category.get("description") or "")) * _DESCRIPTION_SCALE
+    header = name + tag + (description + 8 if description else 0) + _HEADER_SLACK
+    border = 4
+    columns = max(columns, min(GAME_MAX_COLUMNS, math.ceil((header + border - GAME_FRAME[0]) / GAME_CARD[0])))
+    width = max(GAME_MIN_WIDTH, GAME_FRAME[0] + GAME_CARD[0] * columns)
+
+    inside = width - border
+    lines = 0
+    if header > inside:  # the name keeps its line as far as it fits; the description wraps in the rest
+        lines = math.ceil(name / inside) - 1
+        room = inside - min(name, inside) - tag - 8
+        if description and room >= 160:
+            lines += math.ceil(description * 1.15 / room) - 1
+        elif description:  # no room beside the name
+            lines += math.ceil(description * 1.15 / (inside - 8))
+    rows = math.ceil(n / columns) if n else 0
+    return float(width), float(GAME_FRAME[1] + GAME_CARD[1] * rows + GAME_HEADER_LINE * lines)
+
+
 def for_game(details: dict) -> dict:
-    """The details as they go to the game: each category a row across the whole build panel, as
-    tall as its items, which is how the editor here shows them."""
-    cats = [
-        {k: v for k, v in c.items() if k != "height"} | {"width": GAME_CATEGORY_WIDTH}
-        for c in details.get("mod_categories") or []
-    ]
+    """The details as they go to the game: every category sized to its items (`game_size`), so
+    the shop lays them out side by side, as builds made in the game are."""
+    cats = []
+    for c in details.get("mod_categories") or []:
+        width, height = game_size(c)
+        cats.append({**c, "width": width, "height": height})
     return {**details, "mod_categories": cats}
 
 
