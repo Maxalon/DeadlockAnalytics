@@ -1,6 +1,7 @@
 import copy
 import math
 import random
+import time
 from collections import defaultdict
 
 from app import jobs, queries
@@ -202,6 +203,30 @@ def test_scheduler_repulls_queued_accounts_in_full(match_payload):
     assert not sched.is_syncing(1)
     assert conn.execute("SELECT COUNT(*) FROM matches").fetchone()[0] == 1
     assert conn.execute("SELECT persona_name FROM accounts").fetchone()[0] == "player1"
+
+
+def test_baselines_by_length_are_caught_up_within_the_hour_but_once_per_start(conn, research_baselines):
+    from app.scheduler import Scheduler
+
+    now = int(time.time())
+    sched = Scheduler(settings(), FakeApi())
+    assert sched._baselines_due(conn)  # never run
+    insert_snapshot(conn, research_baselines)  # a database from before baselines by length
+    jobs._record(conn, "baselines", now - 2 * 3600, None)
+    assert sched._baselines_due(conn)  # not a day old, but without them: don't wait for the daily run
+    jobs._record(conn, "baselines", now - 600, None)
+    assert not sched._baselines_due(conn)  # a run that failed ten minutes ago is retried on the hour
+    # a finished run that still gave none (too few matches per hero and length) isn't repeated hourly
+    jobs._record(conn, "baselines", now - 2 * 3600, None)
+    sched._by_length_tried = True
+    assert not sched._baselines_due(conn)
+    jobs._record(conn, "baselines", now - 2 * 86400, None)
+    assert sched._baselines_due(conn)  # the daily run goes on
+    # and a database that has them only runs daily
+    fresh = Scheduler(settings(), FakeApi())
+    insert_length_baselines(conn, 1, {(77, "kills"): [(1200.0, 5.0, 3.0)]})
+    jobs._record(conn, "baselines", now - 2 * 3600, None)
+    assert not fresh._baselines_due(conn)
 
 
 def _set_now(monkeypatch, now):

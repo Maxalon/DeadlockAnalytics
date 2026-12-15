@@ -2,48 +2,22 @@
 // touch input, and a desktop with a mouse. Run from this directory: npm test
 const { after, before, test } = require("node:test");
 const assert = require("node:assert/strict");
-const { spawn } = require("node:child_process");
-const net = require("node:net");
-const path = require("node:path");
-const { chromium } = require("playwright");
+const { start } = require("./site");
 
-const ROOT = path.resolve(__dirname, "../..");
 const PHONE = { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true };
 const DESKTOP = { viewport: { width: 1280, height: 800 } };
 const LONG = `<h2 style="margin:0 12px">Long</h2>${Array.from({ length: 60 }, (_, i) => `<p style="margin:12px">row ${i}</p>`).join("")}`;
 const SHORT = '<h2 style="margin:0 12px">Short</h2><p style="margin:12px">One line.</p><button type="button" id="act" style="margin:12px;min-height:44px">Act</button>';
 
-let server;
+let site;
 let browser;
 let base;
 
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const s = net.createServer();
-    s.once("error", reject);
-    s.listen(0, "127.0.0.1", () => {
-      const { port } = s.address();
-      s.close(() => resolve(port));
-    });
-  });
-}
-
 before(async () => {
-  const port = await freePort();
-  base = `http://127.0.0.1:${port}`;
-  server = spawn(process.env.PYTHON || "python3", ["-m", "tests.browser.serve", String(port)], { cwd: ROOT, stdio: ["ignore", "inherit", "inherit"] });
-  for (let i = 0; ; i++) {
-    if (server.exitCode !== null) throw new Error("the test server didn't start");
-    if ((await fetch(`${base}/gamedata.json`).catch(() => null))?.ok) break;
-    if (i > 150) throw new Error("the test server didn't answer");
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  browser = await chromium.launch();
+  site = await start();
+  ({ browser, base } = site);
 });
-after(async () => {
-  await browser?.close();
-  server?.kill();
-});
+after(() => site?.stop());
 
 /** A page with the game UI loaded, and the helpers the tests share. */
 async function open(t, url = "/items", options = PHONE) {

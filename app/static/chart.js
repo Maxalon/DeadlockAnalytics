@@ -45,7 +45,7 @@
       if (adjusted) {
         row(tip, 'key-you', 'for its length', d.adjusted, true);
         if (d.avg) row(tip, 'key-ref', `your average (${d.vsavg} to it)`, d.avg, false);
-        row(tip, '', 'MVP score', d.score, false);
+        row(tip, '', 'your MVP score', d.score, false);
       } else {
         row(tip, 'key-you', 'your score', d.score, true);
         if (d.mvp) row(tip, 'key-ref', `MVP score (${d.gap} to it)`, d.mvp, false);
@@ -103,6 +103,8 @@
     }
     svg.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') hide(); });
     svg.addEventListener('focusout', (e) => { if (!touch && !svg.contains(e.relatedTarget)) hide(); });
-    document.addEventListener('pointerdown', (e) => { if (tapped && !wrap.contains(e.target)) hide(); });
+    // On click, not when the finger goes down: under the chart the box takes room in the page, so closing it
+    // moves everything below up, and a tap there has to land on what the finger was on first.
+    document.addEventListener('click', (e) => { if (tapped && !wrap.contains(e.target)) hide(); });
   }
 })();
