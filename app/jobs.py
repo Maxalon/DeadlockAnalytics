@@ -6,7 +6,7 @@ import logging
 import math
 import sqlite3
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import UTC, datetime
 
 from . import scoring
@@ -19,6 +19,12 @@ log = logging.getLogger(__name__)
 
 PAGE_SIZE = 1000
 BASELINE_PAGE_SIZE = 5000
+# Baselines by game length, for the length-adjusted score: this many buckets of equal size. A
+# hero's bucket with fewer games than the minimum is left out and its neighbours stand in.
+LENGTH_BUCKETS = 8
+LENGTH_MIN_N = 30
+LENGTH = "_length"  # the game length itself, kept next to the stats while accumulating
+MAX_MINUTE = 120
 # Matches can be ingested out of match-id order, so every sync re-checks this window.
 SYNC_LOOKBACK_S = 2 * 86400
 # Old matches can still show up long after they were played (e.g. once a player runs
@@ -385,21 +391,66 @@ class Welford:
         self.mean += delta / self.n
         self.m2 += delta * (x - self.mean)
 
+    def merge(self, other: "Welford") -> None:
+        n = self.n + other.n
+        if n:
+            delta = other.mean - self.mean
+            self.m2 += other.m2 + delta * delta * self.n * other.n / n
+            self.mean += delta * other.n / n
+            self.n = n
+
     @property
     def sd(self) -> float:
         return math.sqrt(self.m2 / (self.n - 1)) if self.n > 1 else 0.0
 
 
-def accumulate(acc: dict, matches: list[dict]) -> None:
+def accumulate(acc: dict, matches: list[dict], by_minute: dict | None = None) -> None:
+    """Add every player of the matches to the per-hero stats, and with `by_minute` to the same
+    per minute of game length (plus the length itself, under the stat LENGTH)."""
     for m in matches:
+        minute = min(m["duration_s"] // 60, MAX_MINUTE)
         for p in m["players"]:
             row = player_row(m["match_id"], p)
+            hero = row["hero_id"]
+            if by_minute is not None:
+                by_minute[(hero, LENGTH, minute)].add(m["duration_s"])
             for stat in scoring.STATS:
-                acc[(row["hero_id"], stat)].add(scoring.stat_value(row, stat))
+                value = scoring.stat_value(row, stat)
+                acc[(hero, stat)].add(value)
+                if by_minute is not None:
+                    by_minute[(hero, stat, minute)].add(value)
+
+
+def length_baselines(by_minute: dict) -> list[tuple]:
+    """Per-hero mean/SD of every scored stat by game length, from `accumulate`'s per-minute
+    stats: (hero_id, stat, bucket, n, average length in seconds, mean, sd).
+
+    The buckets hold equal shares of all games (whole minutes, shortest first), so they follow
+    the game's pace from patch to patch instead of fixed limits going stale.
+    """
+    per_minute: Counter = Counter()
+    for (_, stat, minute), w in by_minute.items():
+        if stat == LENGTH:
+            per_minute[minute] += w.n
+    total = sum(per_minute.values())
+    bucket_of, seen = {}, 0
+    for minute in sorted(per_minute):
+        middle = seen + per_minute[minute] / 2
+        bucket_of[minute] = min(int(middle * LENGTH_BUCKETS / total), LENGTH_BUCKETS - 1)
+        seen += per_minute[minute]
+    merged: dict = defaultdict(Welford)
+    for (hero, stat, minute), w in by_minute.items():
+        merged[(hero, stat, bucket_of[minute])].merge(w)
+    return [
+        (hero, stat, bucket, w.n, merged[(hero, LENGTH, bucket)].mean, w.mean, w.sd)
+        for (hero, stat, bucket), w in merged.items()
+        if stat != LENGTH and w.n >= LENGTH_MIN_N and w.sd > 0
+    ]
 
 
 def compute_baselines(conn: sqlite3.Connection, api: DeadlockApi, settings: Settings) -> int:
-    """Sample matches from the last BASELINE_DAYS and store per-hero mean/SD for every scored stat.
+    """Sample matches from the last BASELINE_DAYS and store per-hero mean/SD for every scored stat,
+    overall and by game length.
 
     The sample is spread evenly over one slice per day (the newest matches of each day),
     because ~30k matches is under a day of play: taking only the newest would cover a few hours.
@@ -409,6 +460,7 @@ def compute_baselines(conn: sqlite3.Connection, api: DeadlockApi, settings: Sett
     slices = max(settings.baseline_days, 1)
     per_slice = max(settings.baseline_max_matches // slices, 1)
     acc: dict = defaultdict(Welford)
+    by_minute: dict = defaultdict(Welford)
     n_matches, oldest = 0, started
     try:
         for i in range(slices):
@@ -426,7 +478,7 @@ def compute_baselines(conn: sqlite3.Connection, api: DeadlockApi, settings: Sett
                 )
                 if not page:
                     break
-                accumulate(acc, page)
+                accumulate(acc, page, by_minute)
                 taken += len(page)
                 oldest = min(oldest, *(_unix(m["start_time"]) for m in page))
                 max_match_id = page[-1]["match_id"] - 1
@@ -442,6 +494,11 @@ def compute_baselines(conn: sqlite3.Connection, api: DeadlockApi, settings: Sett
             conn.executemany(
                 "INSERT INTO hero_baselines (snapshot_id, hero_id, stat, n, mean, sd) VALUES (?, ?, ?, ?, ?, ?)",
                 [(snapshot_id, hero, stat, w.n, w.mean, w.sd) for (hero, stat), w in acc.items() if w.n > 1],
+            )
+            conn.executemany(
+                "INSERT INTO hero_length_baselines (snapshot_id, hero_id, stat, bucket, n, duration_s, mean, sd)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [(snapshot_id, *row) for row in length_baselines(by_minute)],
             )
         log.info("baseline snapshot %s from %s matches", snapshot_id, n_matches)
         _record(conn, "baselines", started, None)

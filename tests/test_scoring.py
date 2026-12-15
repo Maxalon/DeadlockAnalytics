@@ -50,3 +50,28 @@ def test_rank_rule_mvp_must_be_a_winner():
     scores = {i: (100 if i >= 6 else 0) - i for i in range(12)}  # losers outscore everyone
     ranks = scoring.predict_ranks(ps, scores, winning_team=0)
     assert ranks[0] == 1 and ranks[6] == 2 and ranks[7] == 3
+
+
+def test_baseline_for_a_game_length_lies_on_the_line_between_the_buckets_around_it():
+    curve = [(1200.0, 4.0, 2.0), (1800.0, 6.0, 3.0), (2400.0, 10.0, 4.0)]
+    assert scoring._interpolate(curve, 1500) == pytest.approx((5.0, 2.5))
+    assert scoring._interpolate(curve, 2400) == pytest.approx((10.0, 4.0))
+    # shorter or longer than every bucket: the line of the outer two carries on
+    assert scoring._interpolate(curve, 900) == pytest.approx((3.0, 1.5))
+    assert scoring._interpolate(curve, 3000) == pytest.approx((14.0, 5.0))
+    # far outside, a mean stops at zero and an SD at half the nearest bucket's
+    assert scoring._interpolate(curve, 0) == pytest.approx((0.0, 1.0))
+    assert scoring._interpolate([(1800.0, 6.0, 3.0)], 900) == (6.0, 3.0)
+
+
+def test_length_adjusted_score_is_zero_for_an_average_game_of_that_length(match_payload):
+    p = players(match_payload[0])[0]
+    # a hero whose stats all grow in step with game length; this player is exactly average at 30 minutes
+    curves = {}
+    for stat in scoring.STATS:
+        v = scoring.stat_value(p, stat)
+        curves[(p["hero_id"], stat)] = [(1200.0, v * 2 / 3, max(v, 1.0)), (2400.0, v * 4 / 3, max(v, 1.0))]
+    assert scoring.score(p, scoring.at_length(curves, 1800)) == pytest.approx(0)
+    assert scoring.score(p, scoring.at_length(curves, 1200)) > 0.5  # the same totals in 20 minutes: well above
+    assert scoring.score(p, scoring.at_length(curves, 2400)) < -0.5
+    assert scoring.score(p, scoring.at_length({}, 1800)) is None

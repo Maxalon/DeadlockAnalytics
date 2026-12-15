@@ -9,6 +9,10 @@ score = sum over stats of  weight * (value - hero_mean) / hero_sd
   are not public, so treat them as estimates.
 - Rank 1 goes to the best score on the winning team; ranks 2-3 to the next two scores
   from either team, with at least one player from the losing team always in the top 3.
+
+The length-adjusted score is ours, not Valve's: the same sum, with each stat compared to
+games of the same length on the hero (`at_length`). Valve's score grows with game length for
+everyone in the match, so only the adjusted one compares a player's matches with each other.
 """
 
 from dataclasses import dataclass
@@ -86,6 +90,33 @@ def components(player, baselines: dict[tuple[int, str], tuple[float, float]]) ->
         mean, sd = baselines.get((player["hero_id"], stat), (None, None))
         out.append(Component(stat, stat_value(player, stat), mean, sd, weight))
     return out
+
+
+# (duration_s, mean, sd) per length bucket of one hero and stat, shortest first: the bucket's
+# average game length and the stat's mean and SD in it.
+Curve = list[tuple[float, float, float]]
+
+
+def _interpolate(curve: Curve, duration_s: float) -> tuple[float, float]:
+    """Mean and SD at a game length: a straight line between the buckets around it. Past the
+    first or last bucket the line of the outer two carries on, since the shortest and longest
+    games are far from their bucket's average."""
+    if len(curve) == 1:
+        return curve[0][1], curve[0][2]
+    hi = next((i for i, node in enumerate(curve) if node[0] >= duration_s), len(curve) - 1)
+    hi = max(hi, 1)
+    (t0, m0, s0), (t1, m1, s1) = curve[hi - 1], curve[hi]
+    f = (duration_s - t0) / (t1 - t0) if t1 > t0 else 0.0
+    mean, sd = m0 + f * (m1 - m0), s0 + f * (s1 - s0)
+    if not 0 <= f <= 1:  # extrapolated: a mean can't go below zero, an SD not collapse
+        nearest = s0 if f < 0 else s1
+        mean, sd = max(mean, 0.0), max(sd, nearest / 2)
+    return mean, sd
+
+
+def at_length(curves: dict[tuple[int, str], Curve], duration_s: float) -> dict[tuple[int, str], tuple[float, float]]:
+    """Baselines for games of one length, shaped like the plain ones: (hero_id, stat) -> (mean, sd)."""
+    return {key: _interpolate(curve, duration_s) for key, curve in curves.items() if curve}
 
 
 def score(player, baselines) -> float | None:

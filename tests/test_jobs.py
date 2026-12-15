@@ -1,10 +1,13 @@
+import copy
 import math
 import random
+import time
+from collections import defaultdict
 
 from app import jobs, queries
 from app.config import Settings
 
-from .conftest import FakeApi, insert_snapshot
+from .conftest import FakeApi, insert_length_baselines, insert_snapshot
 
 
 def settings(**kw):
@@ -59,6 +62,74 @@ def test_compute_baselines_stores_snapshot(conn, match_payload):
         "SELECT * FROM hero_baselines WHERE snapshot_id = ? AND hero_id = 77 AND stat = 'kills'", (sid,)
     ).fetchone()
     assert row["n"] == 3 and row["mean"] == 10 and row["sd"] == 0
+
+
+def test_welford_merge_equals_one_pass():
+    xs = [random.Random(2).gauss(50, 9) for _ in range(300)]
+    whole, a, b = jobs.Welford(), jobs.Welford(), jobs.Welford()
+    for i, x in enumerate(xs):
+        whole.add(x)
+        (a if i < 120 else b).add(x)
+    a.merge(b)
+    empty = jobs.Welford()
+    empty.merge(a)
+    for w in (a, empty):
+        assert w.n == 300 and math.isclose(w.mean, whole.mean) and math.isclose(w.sd, whole.sd)
+
+
+def matches_of_every_length(match_payload):
+    """400 matches from 16 to 56 minutes, ten per minute; kills grow with the length."""
+    out = []
+    for i in range(400):
+        m = copy.deepcopy(match_payload[0])
+        m["match_id"], m["duration_s"] = 1000 + i, 960 + i * 6
+        for p in m["players"]:
+            p["kills"] = m["duration_s"] // 120 + i % 3
+        out.append(m)
+    return out
+
+
+def test_baselines_by_length_split_the_games_into_equal_buckets(match_payload, monkeypatch):
+    acc, by_minute = defaultdict(jobs.Welford), defaultdict(jobs.Welford)
+    jobs.accumulate(acc, matches_of_every_length(match_payload), by_minute)
+    assert acc[(77, "kills")].n == 400  # the plain baselines are untouched by the split
+    rows = sorted(r for r in jobs.length_baselines(by_minute) if r[:2] == (77, "kills"))
+    assert [r[2] for r in rows] == list(range(jobs.LENGTH_BUCKETS))
+    assert [r[3] for r in rows] == [50] * 8  # Apollo is in every match once
+    lengths, means = [r[4] for r in rows], [r[5] for r in rows]
+    assert lengths == sorted(lengths) and means == sorted(means)
+    assert lengths[0] == 960 + 6 * 24.5  # the bucket's average length, not its middle or edge
+    # a stat that never varies in a bucket (no SD to divide by) is left out
+    assert not [r for r in jobs.length_baselines(by_minute) if r[1] == "assists"]
+    # as is a bucket with too few games of the hero
+    monkeypatch.setattr(jobs, "LENGTH_MIN_N", 51)
+    assert jobs.length_baselines(by_minute) == []
+
+
+def test_compute_baselines_stores_them_by_length_too(conn, match_payload):
+    api = FakeApi(baseline_pages=[matches_of_every_length(match_payload), []])
+    sid = jobs.compute_baselines(conn, api, settings(baseline_max_matches=7000))
+    n = conn.execute(
+        "SELECT COUNT(*) FROM hero_length_baselines WHERE snapshot_id = ? AND hero_id = 77 AND stat = 'kills'", (sid,)
+    ).fetchone()[0]
+    assert n == jobs.LENGTH_BUCKETS
+    assert queries.by_length_since(conn) is not None
+    for minutes in (20, 30, 50):  # one kill per two minutes started, plus 1 on average
+        at = queries.length_baselines_for(conn, ":memory:", 1791848958, minutes * 60, hero_id=77)
+        assert set(at) == {(77, "kills")}
+        assert math.isclose(at[(77, "kills")][0], minutes / 2 + 0.5, abs_tol=0.3)
+
+
+def test_matches_from_before_baselines_by_length_use_the_first_snapshot_that_has_them(conn, research_baselines):
+    old = insert_snapshot(conn, research_baselines, window_end=1791900000)  # holds the match, but not by length
+    assert queries.by_length_since(conn) is None
+    assert queries.length_baselines_for(conn, ":memory:", 1791848958, 1613) == {}
+    new = insert_snapshot(conn, research_baselines, window_end=1795000000)
+    insert_length_baselines(conn, new, {(77, "kills"): [(1200.0, 5.0, 3.0), (2400.0, 9.0, 5.0)]})
+    assert queries.snapshot_for(conn, 1791848958)["snapshot_id"] == old
+    assert queries.snapshot_for(conn, 1791848958, by_length=True)["snapshot_id"] == new
+    assert queries.by_length_since(conn) == 1795000000
+    assert queries.length_baselines_for(conn, ":memory:", 1791848958, 1800) == {(77, "kills"): (7.0, 4.0)}
 
 
 def test_snapshot_choice_prefers_the_one_computed_after_the_match(conn, research_baselines):
@@ -132,6 +203,30 @@ def test_scheduler_repulls_queued_accounts_in_full(match_payload):
     assert not sched.is_syncing(1)
     assert conn.execute("SELECT COUNT(*) FROM matches").fetchone()[0] == 1
     assert conn.execute("SELECT persona_name FROM accounts").fetchone()[0] == "player1"
+
+
+def test_baselines_by_length_are_caught_up_within_the_hour_but_once_per_start(conn, research_baselines):
+    from app.scheduler import Scheduler
+
+    now = int(time.time())
+    sched = Scheduler(settings(), FakeApi())
+    assert sched._baselines_due(conn)  # never run
+    insert_snapshot(conn, research_baselines)  # a database from before baselines by length
+    jobs._record(conn, "baselines", now - 2 * 3600, None)
+    assert sched._baselines_due(conn)  # not a day old, but without them: don't wait for the daily run
+    jobs._record(conn, "baselines", now - 600, None)
+    assert not sched._baselines_due(conn)  # a run that failed ten minutes ago is retried on the hour
+    # a finished run that still gave none (too few matches per hero and length) isn't repeated hourly
+    jobs._record(conn, "baselines", now - 2 * 3600, None)
+    sched._by_length_tried = True
+    assert not sched._baselines_due(conn)
+    jobs._record(conn, "baselines", now - 2 * 86400, None)
+    assert sched._baselines_due(conn)  # the daily run goes on
+    # and a database that has them only runs daily
+    fresh = Scheduler(settings(), FakeApi())
+    insert_length_baselines(conn, 1, {(77, "kills"): [(1200.0, 5.0, 3.0)]})
+    jobs._record(conn, "baselines", now - 2 * 3600, None)
+    assert not fresh._baselines_due(conn)
 
 
 def _set_now(monkeypatch, now):

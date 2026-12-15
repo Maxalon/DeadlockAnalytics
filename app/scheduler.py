@@ -5,7 +5,7 @@ import logging
 import threading
 import time
 
-from . import jobs
+from . import jobs, queries
 from .api import DeadlockApi
 from .config import Settings
 from .db import connect
@@ -35,6 +35,7 @@ class Scheduler:
         self.match_errors: dict[int, tuple[str, float]] = {}
         self._players_wanted = threading.Event()  # a match page lacked player names or ranks
         self._stats_wanted: set[int] = set()  # matches whose players' hero stats a page lacked
+        self._by_length_tried = False  # baselines were computed since this start (_baselines_due)
         self._thread = threading.Thread(target=self._run, name="scheduler", daemon=True)
 
     def start(self) -> None:
@@ -132,6 +133,16 @@ class Scheduler:
         row = conn.execute("SELECT last_started_at FROM job_runs WHERE job = ?", (job,)).fetchone()
         return row is None or row["last_started_at"] is None or time.time() - row["last_started_at"] >= interval
 
+    def _baselines_due(self, conn) -> bool:
+        if self._due(conn, "baselines", self.settings.baseline_interval_s):
+            return True
+        # A database from before baselines by game length were stored gets them within the hour
+        # instead of at the next daily run. One finished run per start: where the sample is too
+        # small to ever fill a hero's length group, it would otherwise resample every hour for good.
+        return (
+            not self._by_length_tried and queries.by_length_since(conn) is None and self._due(conn, "baselines", 3600)
+        )
+
     def _run(self) -> None:
         conn = connect(self.settings.database_path)
         while not self._stop.is_set():
@@ -154,8 +165,9 @@ class Scheduler:
                     except Exception as exc:
                         log.warning("game data check failed: %s", exc)
                         jobs._record(conn, "game_data", started, str(exc))
-                if self._due(conn, "baselines", self.settings.baseline_interval_s):
+                if self._baselines_due(conn):
                     jobs.compute_baselines(conn, self.api, self.settings)
+                    self._by_length_tried = True
                 with self._lock:
                     only_accounts = bool(self._pending or self._match_queue)
                 if only_accounts:

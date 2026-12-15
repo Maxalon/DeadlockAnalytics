@@ -28,19 +28,30 @@ def parse_account_id(text: str) -> int:
     return value
 
 
-def snapshot_for(conn: sqlite3.Connection, start_time: int):
+# Snapshots that hold baselines by game length (a probe of that table's primary key per snapshot).
+BY_LENGTH = "EXISTS (SELECT 1 FROM hero_length_baselines l WHERE l.snapshot_id = baseline_snapshots.snapshot_id)"
+
+
+def snapshot_for(conn: sqlite3.Connection, start_time: int, by_length: bool = False):
     """Baselines for a match: the earliest snapshot whose window contains the match (computed
-    soonest after it); else the first one computed after it; else the latest."""
+    soonest after it); else the first one computed after it; else the latest.
+    `by_length`: only snapshots that hold baselines by game length (older ones don't)."""
+    only = BY_LENGTH if by_length else "1"
     containing = conn.execute(
-        "SELECT * FROM baseline_snapshots WHERE window_start <= ? AND window_end >= ? ORDER BY window_end LIMIT 1",
+        f"SELECT * FROM baseline_snapshots WHERE window_start <= ? AND window_end >= ? AND {only}"
+        " ORDER BY window_end LIMIT 1",
         (start_time, start_time),
     ).fetchone()
     if containing:
         return containing
     after = conn.execute(
-        "SELECT * FROM baseline_snapshots WHERE window_end >= ? ORDER BY window_end LIMIT 1", (start_time,)
+        f"SELECT * FROM baseline_snapshots WHERE window_end >= ? AND {only} ORDER BY window_end LIMIT 1",
+        (start_time,),
     ).fetchone()
-    return after or conn.execute("SELECT * FROM baseline_snapshots ORDER BY window_end DESC LIMIT 1").fetchone()
+    return (
+        after
+        or conn.execute(f"SELECT * FROM baseline_snapshots WHERE {only} ORDER BY window_end DESC LIMIT 1").fetchone()
+    )
 
 
 @lru_cache(maxsize=64)
@@ -68,6 +79,44 @@ def baselines_for(conn: sqlite3.Connection, db_path: str, start_time: int) -> tu
         ).fetchall()
         return {(r["hero_id"], r["stat"]): (r["mean"], r["sd"]) for r in rows}, snap
     return _baselines(db_path, snap["snapshot_id"]), snap
+
+
+def _read_curves(conn: sqlite3.Connection, snapshot_id: int) -> dict:
+    curves: dict = defaultdict(list)
+    for r in conn.execute(
+        "SELECT hero_id, stat, duration_s, mean, sd FROM hero_length_baselines WHERE snapshot_id = ?"
+        " ORDER BY duration_s",
+        (snapshot_id,),
+    ):
+        curves[(r["hero_id"], r["stat"])].append((r["duration_s"], r["mean"], r["sd"]))
+    return dict(curves)
+
+
+@lru_cache(maxsize=64)
+def _curves(db_path: str, snapshot_id: int) -> dict:
+    from .db import connect
+
+    conn = connect(db_path)
+    try:
+        return _read_curves(conn, snapshot_id)
+    finally:
+        conn.close()
+
+
+def length_baselines_for(
+    conn: sqlite3.Connection, db_path: str, start_time: int, duration_s: int, hero_id: int | None = None
+) -> dict:
+    """Baselines for games as long as this match (of one hero, or all), for the length-adjusted
+    score. A match from before baselines by length were stored uses the first snapshot that has
+    them."""
+    snap = snapshot_for(conn, start_time, by_length=True)
+    if snap is None:
+        return {}
+    sid = snap["snapshot_id"]
+    curves = _read_curves(conn, sid) if db_path == ":memory:" else _curves(db_path, sid)
+    if hero_id is not None:
+        curves = {key: curve for key, curve in curves.items() if key[0] == hero_id}
+    return scoring.at_length(curves, duration_s)
 
 
 def ranks(conn: sqlite3.Connection) -> dict[int, sqlite3.Row]:
@@ -196,10 +245,12 @@ def scored_match(conn: sqlite3.Connection, db_path: str, match_id: int) -> dict 
     if match is None:
         return None
     base, snap = baselines_for(conn, db_path, match["start_time"])
+    for_length = length_baselines_for(conn, db_path, match["start_time"], match["duration_s"])
     players = match_players(conn, match_id)
     for p in players:
         p["components"] = scoring.components(p, base)
         p["score"] = scoring.score(p, base)
+        p["adjusted"] = scoring.score(p, for_length)
         p["sort_score"] = p["score"] if p["score"] is not None else float("-inf")
     predicted = scoring.predict_ranks(players, {p["player_slot"]: p["score"] for p in players}, match["winning_team"])
     for p in players:
@@ -250,6 +301,8 @@ def player_matches(conn: sqlite3.Connection, db_path: str, account_id: int, limi
         base, _ = baselines_for(conn, db_path, d["start_time"])
         d["won"] = d["team"] == d["winning_team"]
         d["score"] = scoring.score(d, base)
+        for_length = length_baselines_for(conn, db_path, d["start_time"], d["duration_s"], d["hero_id"])
+        d["adjusted"] = scoring.score(d, for_length)
         # The score that won MVP in this match, to show how far off the player was.
         best = None
         for p in match_players(conn, d["match_id"]):
@@ -259,6 +312,16 @@ def player_matches(conn: sqlite3.Connection, db_path: str, account_id: int, limi
         d["mvp_gap"] = None if best is None or d["score"] is None else d["score"] - best
         out.append(d)
     return out
+
+
+# "vs your average" needs a few matches before the average says anything.
+OWN_AVERAGE_MIN_MATCHES = 5
+
+
+def own_average(matches: list[dict]) -> float | None:
+    """A player's average length-adjusted score over these matches (not-scored ones left out)."""
+    values = [m["adjusted"] for m in matches if m.get("adjusted") is not None and not m.get("not_scored")]
+    return sum(values) / len(values) if len(values) >= OWN_AVERAGE_MIN_MATCHES else None
 
 
 def hero_summary(conn: sqlite3.Connection, account_id: int) -> list[dict]:
@@ -277,6 +340,11 @@ def hero_summary(conn: sqlite3.Connection, account_id: int) -> list[dict]:
 
 def latest_snapshot(conn: sqlite3.Connection):
     return conn.execute("SELECT * FROM baseline_snapshots ORDER BY snapshot_id DESC LIMIT 1").fetchone()
+
+
+def by_length_since(conn: sqlite3.Connection) -> int | None:
+    """When the first snapshot with baselines by game length was computed; None: there is none yet."""
+    return conn.execute(f"SELECT MIN(computed_at) FROM baseline_snapshots WHERE {BY_LENGTH}").fetchone()[0]
 
 
 def snapshot_table(conn: sqlite3.Connection, snapshot_id: int) -> list[dict]:

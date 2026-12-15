@@ -41,6 +41,25 @@ def insert_snapshot(conn, rows, window_end=1791900000):
     return sid
 
 
+def insert_length_baselines(conn, sid, curves):
+    """curves: (hero_id, stat) -> [(duration_s, mean, sd), ...], one entry per length bucket."""
+    with dbmod.transaction(conn):
+        conn.executemany(
+            "INSERT INTO hero_length_baselines (snapshot_id, hero_id, stat, bucket, n, duration_s, mean, sd)"
+            " VALUES (?, ?, ?, ?, 100, ?, ?, ?)",
+            [(sid, h, s, i, *node) for (h, s), nodes in curves.items() for i, node in enumerate(nodes)],
+        )
+
+
+def growing_with_length(baselines):
+    """Curves where every stat grows in step with game length and passes through the plain
+    baseline at 1600 s, about the length of the fixture match."""
+    return {
+        key: [(800.0, mean / 2, sd / 2), (1600.0, mean, sd), (3200.0, mean * 2, sd * 2)]
+        for key, (mean, sd) in baselines.items()
+    }
+
+
 class FakeApi:
     """Stands in for DeadlockApi; records calls."""
 

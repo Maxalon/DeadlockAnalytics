@@ -374,3 +374,67 @@ def test_hero_records_come_from_our_own_history_when_it_knows_more(tmp_path, mat
     # a history-only match shows the tracked player's record too
     page = c.get("/matches/2").text
     assert "1 on Vindicta, 100% won · 1 total" in page
+
+
+def test_score_for_the_games_length_on_the_match_and_player_pages(tmp_path, match_payload, research_baselines):
+    from app import db
+
+    from .conftest import growing_with_length, insert_length_baselines
+
+    c, s = client(tmp_path)
+    seed(s, match_payload, research_baselines)
+    conn = db.connect(s.database_path)
+    insert_length_baselines(conn, 1, growing_with_length(research_baselines))
+    # the same match again as five later ones, the last twice as long with the same totals
+    with db.transaction(conn):
+        for i in range(1, 6):
+            again = {**match_payload[0], "match_id": 115701682 + i, "start_time": f"2026-10-12 23:5{i}:00"}
+            jobs.store_match(conn, {**again, "duration_s": 3226} if i == 5 else again)
+    conn.close()
+
+    match = c.get("/matches/115701682").text
+    # 1613 s is just past the 1600 s bucket, where these curves equal the plain baselines (+3.05)
+    assert 'for length</span> <span class="pos">+2.98' in match
+    long_match = c.get("/matches/115701687").text
+    assert "+3.05" in long_match and 'for length</span> <span class="neg">' in long_match
+
+    player = c.get("/players/113956776").text
+    assert player.count("<svg") == 2 and 'data-kind="adjusted"' in player
+    assert "your average (" in player and player.count("to your avg") == 6
+    model = c.get("/model").text
+    assert "Baselines by game length are kept since" in model
+
+
+def test_without_baselines_by_length_the_pages_leave_it_out(tmp_path, match_payload, research_baselines):
+    c, s = client(tmp_path)
+    seed(s, match_payload, research_baselines)
+    assert "for length</span>" not in c.get("/matches/115701682").text
+    player = c.get("/players/113956776").text
+    assert "for its length" not in player and "to your avg" not in player
+    assert "Not computed yet. Baselines by game length" in c.get("/model").text
+
+
+def test_chart_of_the_score_for_length_shows_each_match_against_the_own_average():
+    from app import charts
+
+    def m(i, adjusted):
+        return {
+            "match_id": 1000 + i,
+            "start_time": 1791848958 + i * 3600,
+            "duration_s": 1613,
+            "hero_id": 3,
+            "won": True,
+            "kills": 12,
+            "deaths": 2,
+            "assists": 21,
+            "score": 2.0,
+            "mvp_gap": None,
+            "mvp_rank": None,
+            "adjusted": adjusted,
+        }
+
+    svg = str(charts.adjusted_trend([m(0, 1.5), m(1, None), m(2, -0.5)], {3: "Vindicta"}, average=0.5))
+    assert svg.count('class="hit"') == 2  # the match without baselines for its length is left out
+    assert 'data-adjusted="+1.50"' in svg and 'data-avg="+0.50"' in svg and 'data-vsavg="-1.00"' in svg
+    assert 'data-length="26:53"' in svg and "score for its length -0.50 · -1.00 to your average" in svg
+    assert charts.adjusted_trend([m(0, 1.5)], {}, average=None) is None
