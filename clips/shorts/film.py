@@ -39,7 +39,7 @@ def job(plan: dict, line: Timeline, account: int, demo: str, folder: str, qualit
             "graphics": quality,
             "audio": False,
             "hud": False,
-            "camera": {"type": "player", "target": {"account_id": account}, "distance": 190, "fov": 75},
+            "camera": {"type": "player", "target": {"account_id": account}, "distance": 270, "fov": 90},
         },
         "videos": videos,
     }
