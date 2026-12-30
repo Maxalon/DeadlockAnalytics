@@ -1,0 +1,47 @@
+#!/bin/bash
+# One vertical short from one match.
+#   clips/short <match id> ["a one-line hint"]     makes the plan and shows it
+#   clips/short <match id> --render                 renders the plan once you like it
+# Setup and settings: clips/README.md
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+export CLIPS_DIR=${CLIPS_DIR:-$HOME/deadlock-clips}
+renderer=$CLIPS_DIR/renderer
+[[ ${1:-} =~ ^[0-9]{1,15}$ ]] || { sed -n '2,5s/^# \{0,1\}//p' "$0"; exit 2; }
+match=$1; shift
+
+docker image inspect deadlock-shorts >/dev/null 2>&1 && [ -z "${REBUILD:-}" ] ||
+  docker build -q -t deadlock-shorts -f "$here/Dockerfile" "$here/.." >/dev/null
+mkdir -p "$CLIPS_DIR/shorts"
+# The settings file (mode 600, never in the repository) goes only to the step that needs the key.
+step() {
+  local name=$1; shift
+  local env=(); [ "$name" != plan ] || env=(--env-file "$CLIPS_DIR/.env")
+  docker run --rm --name "deadlock-short-$name" --user "$(id -u):$(id -g)" --cpus 4 --memory 3g \
+    -e HOME=/tmp -e SHORT_ACCOUNT="$account" "${env[@]}" \
+    -v "$renderer/demos:/work/demos" -v "$renderer/jobs:/work/jobs" -v "$renderer/output:/work/output" \
+    -v "$CLIPS_DIR/shorts:/work/shorts" deadlock-shorts "$name" "$match" "$@"
+}
+[ -f "$CLIPS_DIR/.env" ] || { echo "missing $CLIPS_DIR/.env, see clips/README.md"; exit 1; }
+account=$(sed -n 's/^SHORT_ACCOUNT=//p' "$CLIPS_DIR/.env")
+
+if [ "${1:-}" = --render ]; then
+  step job
+  "$here/render.sh" "/jobs/short/$match.yaml"
+  "$here/guard.sh" wait
+  step finish &
+  pid=$!
+  for _ in $(seq 50); do docker inspect deadlock-short-finish >/dev/null 2>&1 && break; sleep 0.1; done
+  "$here/guard.sh" watch deadlock-short-finish 1800 || true
+  wait $pid
+  echo "$CLIPS_DIR/shorts/$match/short.mp4"
+else
+  if [ ! -f "$renderer/demos/$match.dem" ]; then
+    # deadlock-api often has the replay's key; the site's bot asks Steam for it if not (40 a day).
+    step fetch 2>/dev/null || step fetch --salts "$(docker exec deadlock-analytics python3 -c "
+import urllib.request
+print(urllib.request.urlopen('http://fetcher:8001/salts/$match?account=$account', timeout=45).read().decode())")"
+  fi
+  step plan --hint "${1:-}"
+  echo; echo "Render it with: $0 $match --render"
+fi

@@ -1,0 +1,30 @@
+diff --git a/crates/renderer/src/game/session.rs b/crates/renderer/src/game/session.rs
+index 256247f..a58a399 100644
+--- a/crates/renderer/src/game/session.rs
++++ b/crates/renderer/src/game/session.rs
+@@ -267,6 +267,11 @@ impl GameSession {
+                 }
+             })
+             .await??;
++        // "Playing" comes before the demo's entity classes are in: a seek that reaches a slow
++        // machine in between ends the game ("CopyNewEntity: invalid class index").
++        let settle = std::env::var("DLR_DEMO_SETTLE_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
++        tokio::time::sleep(std::time::Duration::from_secs(settle)).await;
++        self.vcon.sync(SYNC_TIMEOUT).await?;
+         self.loaded_demo = Some(demo.to_path_buf());
+         Ok(())
+     }
+diff --git a/crates/renderer/src/game/video.rs b/crates/renderer/src/game/video.rs
+index bae2fd3..5cad0a6 100644
+--- a/crates/renderer/src/game/video.rs
++++ b/crates/renderer/src/game/video.rs
+@@ -118,7 +118,8 @@ impl VideoSettings {
+             ("DeviceID", gpu.1.to_string()),
+             ("setting.cpu_level", self.gpu_level.min(2).to_string()),
+             ("setting.mem_level", "2".into()),
+-            ("setting.gpu_mem_level", "3".into()),
++            // Textures; on a chip without memory of its own they all sit in the server's RAM.
++            ("setting.gpu_mem_level", std::env::var("DLR_GPU_MEM_LEVEL").unwrap_or_else(|_| "3".into())),
+             ("setting.gpu_level", self.gpu_level.to_string()),
+             ("setting.defaultres", width.to_string()),
+             ("setting.defaultresheight", height.to_string()),

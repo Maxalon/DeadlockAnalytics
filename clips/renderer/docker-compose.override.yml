@@ -1,0 +1,27 @@
+# This server: Intel graphics instead of NVIDIA, and limits so the other services keep room.
+services:
+  renderer:
+    environment:
+      VK_LOADER_DRIVERS_SELECT: "*intel*"
+      DLR_DEMO_SETTLE_SECS: "20"
+      DLR_GPU_MEM_LEVEL: "${DLR_GPU_MEM_LEVEL:-2}"   # texture detail, 3 is the most; 3 ran out of memory here
+    devices: !override
+      - /dev/dri:/dev/dri
+    group_add: ["993", "44"]
+    cpus: 8
+    cpu_shares: 256
+    mem_limit: 10g
+  update:
+    cpu_shares: 256
+    stdin_open: true
+    volumes:
+      - ./data/steamcmd:/steamcmd-home   # keeps the login, so Steam Guard asks only once
+    environment:
+      HOME: /steamcmd-home
+    entrypoint:
+      - bash
+      - -c
+      - |
+        [ -d $$HOME/steamcmd ] || cp -r /home/steam/steamcmd $$HOME/
+        $$HOME/steamcmd/steamcmd.sh +@sSteamCmdForcePlatformType windows +force_install_dir /game \
+          +login "$$STEAM_LOGIN" "$$STEAM_PASSWORD" +app_update 1422450 +quit
