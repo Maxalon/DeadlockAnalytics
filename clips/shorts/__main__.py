@@ -1,7 +1,8 @@
 """The steps of `clips/short`, run inside its container (see clips/README.md):
 
 fetch <match> [--salts JSON]     the replay, into /work/demos
-plan <match> [--hint TEXT]       timeline and plan, into /work/shorts/<match>
+ask <match> [--hint TEXT]        the timeline and the question for Claude, into /work/shorts/<match>
+answer <match> [--hint TEXT]     checks the answer: the plan, or exit code 3 and a new question
 job <match>                      the renderer's job for the plan, checked again
 finish <match>                   the rendered clips with captions, as short.mp4
 """
@@ -85,17 +86,28 @@ def leavers(match: int) -> dict[int, float]:
     return {p["hero_id"]: p["abandon_match_time_s"] for p in players if p.get("abandon_match_time_s")}
 
 
-def plan(match: int, account: int, hint: str) -> None:
+def ask(match: int, account: int, hint: str) -> None:
     folder = WORK / "shorts" / str(match)
     folder.mkdir(parents=True, exist_ok=True)
     line = read(str(WORK / "demos" / f"{match}.dem"), names(), account, leavers(match))
     line.save(folder / "timeline.json")
     (folder / "timeline.txt").write_text(line.text(), encoding="utf-8")
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        sys.exit(f"The timeline is ready ({len(line.events)} events), but there is no ANTHROPIC_API_KEY for the plan.")
-    made = director.direct(line, hint)
+    (folder / "system.txt").write_text(director.SYSTEM, encoding="utf-8")
+    (folder / "schema.json").write_text(json.dumps(director.SCHEMA), encoding="utf-8")
+    (folder / "question.txt").write_text(director.question(line, hint), encoding="utf-8")
+
+
+def answer(match: int, hint: str) -> int:
+    folder = WORK / "shorts" / str(match)
+    line = Timeline.load(folder / "timeline.json")
+    made, wrong = director.judge((folder / "answer.json").read_text(encoding="utf-8"), line)
+    if wrong:
+        print("Not true to the timeline:\n  " + "\n  ".join(wrong))
+        (folder / "question.txt").write_text(director.question(line, hint, made, wrong), encoding="utf-8")
+        return 3
     (folder / "plan.json").write_text(json.dumps(made, ensure_ascii=False, indent=2), encoding="utf-8")
     print("\n" + film.show(made, line))
+    return 0
 
 
 def load(match: int) -> tuple[Path, dict, Timeline]:
@@ -152,24 +164,26 @@ def look(parts: list[Path], folder: Path) -> None:
 
 def main() -> None:
     p = argparse.ArgumentParser(prog="shorts")
-    p.add_argument("step", choices=["fetch", "plan", "job", "finish"])
+    p.add_argument("step", choices=["fetch", "ask", "answer", "job", "finish"])
     p.add_argument("match", type=int)
     p.add_argument("--salts")
     p.add_argument("--hint", default="")
     p.add_argument("--account", type=int, default=int(os.environ.get("SHORT_ACCOUNT") or 0))
     a = p.parse_args()
-    if a.step in ("plan", "job") and not a.account:
+    if a.step in ("ask", "job") and not a.account:
         sys.exit("whose short? set SHORT_ACCOUNT to the player's account id")
     try:
         if a.step == "fetch":
             fetch(a.match, a.salts)
-        elif a.step == "plan":
-            plan(a.match, a.account, a.hint)
+        elif a.step == "ask":
+            ask(a.match, a.account, a.hint)
+        elif a.step == "answer":
+            sys.exit(answer(a.match, a.hint))
         elif a.step == "job":
             job(a.match, a.account)
         else:
             finish(a.match)
-    except (director.NoPlan, LookupError, urllib.error.URLError) as err:
+    except (LookupError, urllib.error.URLError) as err:
         sys.exit(str(err))
 
 

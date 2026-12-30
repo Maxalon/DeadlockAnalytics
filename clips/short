@@ -13,12 +13,10 @@ match=$1; shift
 docker image inspect deadlock-shorts >/dev/null 2>&1 && [ -z "${REBUILD:-}" ] ||
   docker build -q -t deadlock-shorts -f "$here/Dockerfile" "$here/.." >/dev/null
 mkdir -p "$CLIPS_DIR/shorts"
-# The settings file (mode 600, never in the repository) goes only to the step that needs the key.
 step() {
   local name=$1; shift
-  local env=(); [ "$name" != plan ] || env=(--env-file "$CLIPS_DIR/.env")
   docker run --rm --name "deadlock-short-$name" --user "$(id -u):$(id -g)" --cpus 4 --memory 3g \
-    -e HOME=/tmp -e SHORT_ACCOUNT="$account" "${env[@]}" \
+    -e HOME=/tmp -e SHORT_ACCOUNT="$account" \
     -v "$renderer/demos:/work/demos" -v "$renderer/jobs:/work/jobs" -v "$renderer/output:/work/output" \
     -v "$CLIPS_DIR/shorts:/work/shorts" deadlock-shorts "$name" "$match" "$@"
 }
@@ -43,6 +41,12 @@ else
 import urllib.request
 print(urllib.request.urlopen('http://fetcher:8001/salts/$match?account=$account', timeout=45).read().decode())")"
   fi
-  step plan --hint "${1:-}"
+  step ask --hint "${1:-}"
+  for try in 1 2 3; do
+    "$here/ask" "$CLIPS_DIR/shorts/$match" || { echo "Claude Code gave no answer (is it signed in here? try: claude)"; exit 1; }
+    code=0; step answer --hint "${1:-}" || code=$?
+    [ $code = 3 ] || break
+  done
+  [ $code = 0 ] || { echo "no plan that holds against the timeline"; exit 1; }
   echo; echo "Render it with: $0 $match --render"
 fi

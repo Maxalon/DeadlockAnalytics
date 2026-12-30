@@ -8,7 +8,7 @@ replay is played in the real game by [deadlock-renderer](https://github.com/dead
 
 1. **Timeline** (`shorts/timeline.py`): the replay as a short text. Kills, multi-kills, ults, successful
    parries, all-chat, leavers, objectives, and enemies who stay close without hurting each other.
-2. **Plan** (`shorts/director.py`): Claude finds the match's vibe and returns title, clips and captions.
+2. **Plan** (`shorts/director.py`, `ask`): Claude finds the match's vibe and returns title, clips and captions.
 3. **Check** (`shorts/check.py`): every time and event has to be in the timeline, quotes have to be
    all-chat by the letter, named heroes have to be part of what is shown. What fails goes back to Claude,
    and a plan that stays wrong is never rendered. An edited `plan.json` is checked again before rendering.
@@ -36,11 +36,8 @@ private:
 
 - `renderer/`: deadlock-renderer at commit `52a7bb4` with `clips/renderer/deadlock-renderer.patch` applied and
   `clips/renderer/docker-compose.override.yml` next to its compose file. Its own `.env` has the Steam login.
-- `.env`, mode 600, read only by the planning step:
+- `.env` with `SHORT_ACCOUNT=<the player's account id>`.
 
-      SHORT_ACCOUNT=<the player's account id>
-      ANTHROPIC_API_KEY=<a key from the Claude Console>
-
-What goes to the Claude API: the timeline, so hero names, times and the match's chat, but no player names
-or ids. If the model declines a request, Anthropic answers it with another of its models (`fallbacks`).
-The model in use requires 30 days of data retention at Anthropic.
+Claude Code has to be installed and signed in for the user who runs `clips/short`; the plan is made with that
+login (`clips/ask`), without tools. What it gets: the timeline, so hero names, times and the match's chat, but
+no player names or ids.

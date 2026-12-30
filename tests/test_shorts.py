@@ -5,7 +5,6 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -97,42 +96,19 @@ def test_number_of_clips_length_and_title():
     assert any("together last 60 s" in x for x in check.problems(long, line()))
 
 
-class Claude:
-    """Answers with the given plans, one after the other, and keeps what it was asked."""
-
-    def __init__(self, *answers):
-        self.answers, self.asked = list(answers), []
-        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self.create))
-
-    def create(self, **request):
-        self.asked.append(request)
-        answer = self.answers.pop(0)
-        stop, text = answer if isinstance(answer, tuple) else ("end_turn", json.dumps(answer))
-        usage = SimpleNamespace(input_tokens=1, output_tokens=1)
-        return SimpleNamespace(stop_reason=stop, content=[SimpleNamespace(type="text", text=text)], usage=usage)
+def test_a_true_answer_is_the_plan():
+    assert director.judge(json.dumps({"structured_output": plan()}), line()) == (plan(), [])
 
 
-def test_a_false_plan_goes_back_with_what_is_wrong():
-    claude = Claude(plan(events=["E99"]), plan())
-    assert director.direct(line(), "skating", claude, say=lambda _: None) == plan()
-    assert "skating" in claude.asked[0]["messages"][0]["content"]
-    assert "no event E99" in claude.asked[1]["messages"][-1]["content"]
+def test_a_false_answer_goes_back_with_what_is_wrong():
+    made, wrong = director.judge(json.dumps({"structured_output": plan(events=["E99"])}), line())
+    again = director.question(line(), "skating", made, wrong)
+    assert "skating" in again and "no event E99" in again and '"E99"' in again
 
 
-def test_a_plan_that_stays_false_is_never_returned():
-    with pytest.raises(director.NoPlan):
-        director.direct(line(), "", Claude(*[plan(events=["E99"])] * director.TRIES), say=lambda _: None)
-
-
-@pytest.mark.parametrize("stop", ["refusal", "max_tokens"])
-def test_no_answer_is_no_plan(stop):
-    with pytest.raises(director.NoPlan, match=stop):
-        director.direct(line(), "", Claude((stop, "")), say=lambda _: None)
-
-
-def test_a_malformed_answer_is_thrown_away():
-    claude = Claude(("schema_enforcement_failed", json.dumps(plan(title="x"))), plan())
-    assert director.direct(line(), "", claude, say=lambda _: None) == plan()
+@pytest.mark.parametrize("reply", ["", "[]", '{"result": "no"}', '{"structured_output": null}'])
+def test_no_answer_is_no_plan(reply):
+    assert director.judge(reply, line()) == (None, ["there was no plan in the answer"])
 
 
 def test_timeline_survives_the_file(tmp_path):
