@@ -179,6 +179,7 @@ CREATE TABLE IF NOT EXISTS saved_builds (
     notes           TEXT,                         -- before `description`
     description     TEXT,
     details         TEXT,                         -- JSON, the game's CMsgHeroBuild.details
+    tags            TEXT,                         -- JSON list of up to 3 build tag, item or ability ids
     game_build_id   INTEGER,                      -- once published through the bot
     game_version    INTEGER,
     client_version  INTEGER,
@@ -246,6 +247,7 @@ def init(conn: sqlite3.Connection) -> None:
     for column, kind in (
         ("description", "TEXT"),
         ("details", "TEXT"),
+        ("tags", "TEXT"),
         ("game_build_id", "INTEGER"),
         ("game_version", "INTEGER"),
     ):

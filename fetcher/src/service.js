@@ -160,7 +160,7 @@ class Service {
   }
 
   /**
-   * Publish a hero build through the bot: { hero_id, hero_build_id?, version?, name, description, details }.
+   * Publish a hero build through the bot: { hero_id, hero_build_id?, version?, name, description, details, tags? }.
    * The web app has already checked the contents against the game data.
    */
   async publishBuild(build) {
@@ -172,6 +172,8 @@ class Service {
       name: build.name.trim(),
       description: typeof build.description === 'string' ? build.description : '',
       details: build.details,
+      // The game always stores three, 0 for an empty one.
+      tags: [0, 1, 2].map((i) => (Number.isInteger(build.tags?.[i]) && build.tags[i] > 0 ? build.tags[i] : 0)),
     };
     if (Number.isInteger(build.hero_build_id) && build.hero_build_id > 0) {
       fields.hero_build_id = build.hero_build_id;

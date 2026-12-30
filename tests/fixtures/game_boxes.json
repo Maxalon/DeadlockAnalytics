@@ -1,0 +1,802 @@
+[
+[
+"Miscellaneous/Other Counter",
+"",
+true,
+16,
+668.0,
+283.0
+],
+[
+"Late Game",
+"rough L->R",
+false,
+6,
+258.0,
+283.0
+],
+[
+"green alts",
+"",
+true,
+6,
+504.0,
+163.0
+],
+[
+"Early bird",
+"You can L>R",
+false,
+6,
+504.0,
+163.0
+],
+[
+"1.6k green",
+"Get two of these",
+false,
+3,
+258.0,
+163.0
+],
+[
+"Early Game",
+"L>R Generally, get what you need.",
+false,
+8,
+668.0,
+163.0
+],
+[
+"Early Game",
+"Mostly L-R (Mythic Burst OPTIONAL)",
+false,
+7,
+586.0,
+163.0
+],
+[
+"guns",
+"",
+true,
+8,
+668.0,
+163.0
+],
+[
+"Early counters",
+"",
+true,
+4,
+340.0,
+163.0
+],
+[
+"Late Options",
+"after ur spikes / hunters aura",
+false,
+8,
+340.0,
+283.0
+],
+[
+"Spirit Utility",
+"",
+true,
+8,
+340.0,
+283.0
+],
+[
+"Experimental Items",
+"",
+false,
+6,
+504.0,
+163.0
+],
+[
+"Early Game L-R",
+"",
+false,
+7,
+586.0,
+163.0
+],
+[
+"Late Game",
+"Massive uls go brrrrr",
+false,
+7,
+586.0,
+163.0
+],
+[
+"Counters",
+"At least 2 of these depending on enemy comp and team items",
+false,
+11,
+914.0,
+163.0
+],
+[
+"Mid Game",
+"swap",
+false,
+5,
+422.0,
+163.0
+],
+[
+"Late Game",
+"Leftmost items are better",
+true,
+11,
+914.0,
+163.0
+],
+[
+"Lane Options",
+"",
+false,
+4,
+340.0,
+163.0
+],
+[
+"Early Spirit Core",
+"",
+false,
+4,
+340.0,
+163.0
+],
+[
+"Mid-Late Game Neccesities",
+"Core of the build slow down enemies and pack damage into them",
+false,
+11,
+914.0,
+163.0
+],
+[
+"Optional Late Game",
+"",
+true,
+5,
+422.0,
+163.0
+],
+[
+"core",
+"for early game shoutout silver yams",
+false,
+8,
+668.0,
+163.0
+],
+[
+"optionals you might want",
+"",
+true,
+3,
+258.0,
+163.0
+],
+[
+"Early Game",
+"L-R most of the times. Focusing on 4.8k spirit and green spike",
+false,
+7,
+586.0,
+163.0
+],
+[
+"Mid Game",
+"prioritize your spirit dmg burst",
+false,
+7,
+586.0,
+163.0
+],
+[
+"Late Game",
+"Spirit Burn first, then buy in your own order",
+false,
+7,
+586.0,
+163.0
+],
+[
+"Spirit Shred",
+"",
+true,
+2,
+176.0,
+163.0
+],
+[
+"Ult Items",
+"",
+false,
+6,
+504.0,
+163.0
+],
+[
+"Optional Mid",
+"",
+true,
+6,
+504.0,
+163.0
+],
+[
+"buy early sell mad game",
+"",
+false,
+1,
+100.0,
+163.0
+],
+[
+"Early 4.8k Spirit SPIKE",
+"Sell mystic burst",
+false,
+5,
+504.0,
+163.0
+],
+[
+"Late",
+"Buy What you need L-R Prio ish",
+true,
+11,
+914.0,
+163.0
+],
+[
+"Green Optional",
+"",
+true,
+8,
+340.0,
+283.0
+],
+[
+"Mid Game",
+"Turret core and longevity.",
+false,
+5,
+422.0,
+163.0
+],
+[
+"Green Replacements",
+"",
+true,
+3,
+258.0,
+163.0
+],
+[
+"Damage/dash options",
+"",
+true,
+6,
+504.0,
+163.0
+],
+[
+"I know whose gun that is. You gon' be able to make him proud?",
+"",
+false,
+7,
+586.0,
+163.0
+],
+[
+"Tier 4 Greens",
+"Replace indom if needed",
+true,
+5,
+422.0,
+163.0
+],
+[
+"Greens/Counters",
+"",
+true,
+22,
+914.0,
+283.0
+],
+[
+"Early - Mid Game",
+"",
+false,
+2,
+176.0,
+163.0
+],
+[
+"Core",
+"rush arctic blast, rest in no order",
+false,
+6,
+586.0,
+163.0
+],
+[
+"Ex Health",
+"",
+true,
+2,
+176.0,
+163.0
+],
+[
+"Mid Game items",
+"",
+true,
+2,
+176.0,
+163.0
+],
+[
+"Rare Buys",
+"",
+false,
+12,
+504.0,
+283.0
+],
+[
+"Spirit",
+"L to R - - - Leaves 3 slots for counterbuys.",
+true,
+9,
+750.0,
+163.0
+],
+[
+"Lane / Early",
+"From humble beginnings!",
+false,
+5,
+422.0,
+163.0
+],
+[
+"GUN",
+"Mid-Late",
+true,
+6,
+258.0,
+283.0
+],
+[
+"Luxury / Optionals",
+"",
+true,
+8,
+668.0,
+163.0
+],
+[
+"Late Game",
+"",
+true,
+2,
+100.0,
+283.0
+],
+[
+"spirit spike",
+"PIVOT PIVOT PIVOT PIVOT PIVOT PIVOT PIVOT",
+false,
+5,
+422.0,
+163.0
+],
+[
+"buy early game sell mid",
+"",
+false,
+1,
+100.0,
+204.0
+],
+[
+"Tier 4 Greens",
+"",
+true,
+4,
+340.0,
+180.0
+],
+[
+"buy and put on bomb",
+"",
+true,
+1,
+100.0,
+204.0
+],
+[
+"STAGE 3: MID CORE",
+"Do not L->R pick what you need. At this stage of the game you should already be nearing the end of the game.",
+false,
+5,
+422.0,
+199.0
+],
+[
+"Tier 3 counterbuy",
+"Buy against carry.(Or anyone annoying you)",
+true,
+8,
+340.0,
+319.0
+],
+[
+"Early Game",
+"You will chip away early at the enemy and if theres and opportunity to use Still Life take it",
+false,
+4,
+340.0,
+199.0
+],
+[
+"Lane Core Items",
+"buy everything, almost always left to right",
+false,
+12,
+258.0,
+559.0
+],
+[
+"Haha nice counter buys",
+"",
+false,
+1,
+100.0,
+204.0
+],
+[
+"Early Counters",
+"Counter buying on lane+early very important rn",
+true,
+9,
+422.0,
+300.0
+],
+[
+"counter meelle",
+"",
+false,
+1,
+100.0,
+184.0
+],
+[
+"Optional inserts",
+"Sheer preference. Trust your own judgement on what to replace.",
+true,
+7,
+586.0,
+180.0
+],
+[
+"Mid Game",
+"Recharging Rush restores vial charges while Kinetic Dash gives free bullets on Healing Needles. Quicksilver Reload for fighting enemies.",
+false,
+8,
+668.0,
+180.0
+],
+[
+"Later Damage",
+"If you've followed the build you should have two slots free. For additional slots, sell opening rounds, then recharging rush.",
+false,
+7,
+586.0,
+179.0
+],
+[
+"Situational",
+"Phantom strike for flying characters, counter/dispel for shiv/bebop/infernus. Alch Fire is pretty strong if theyre grouping together",
+false,
+10,
+422.0,
+319.0
+],
+[
+"luxury and optionals, if ur very rich or against certain heroes get these",
+"",
+true,
+10,
+422.0,
+304.0
+],
+[
+"Other Good Early Items",
+"1-2 items Suggested",
+true,
+4,
+340.0,
+180.0
+],
+[
+"The FIST, The STOP, and the HOLY CARPET (always buy)",
+"",
+false,
+3,
+258.0,
+184.0
+],
+[
+"Early Survivability and mobility",
+"",
+false,
+3,
+176.0,
+299.0
+],
+[
+"Early Game like first 5 ish minutes in that order",
+"",
+false,
+5,
+258.0,
+304.0
+],
+[
+"Mid Game",
+"Radiant regeneration makes your feet heal which is like reaaalllyy nice :J",
+false,
+5,
+422.0,
+180.0
+],
+[
+"Lane Phase",
+"Gank and steal farm as much as possible",
+false,
+8,
+340.0,
+300.0
+],
+[
+"Best Item in the Game",
+"",
+false,
+1,
+100.0,
+204.0
+],
+[
+"Lane",
+"Mostly L>R, if fed try and prioritize Lifesteal and Mystic Expansion over Mystic Burst, Arcane Surge is a massive help towards later spirit scaling",
+false,
+7,
+586.0,
+180.0
+],
+[
+"Damage",
+"Can pivot to bellboy mage in lategame.",
+true,
+6,
+258.0,
+319.0
+],
+[
+"too much damage, start the car, start the car",
+"",
+true,
+4,
+176.0,
+324.0
+],
+[
+"Mid-Late Game",
+"Left To Right. If Possible, Try To Prioritize Boundless Spirit",
+false,
+10,
+422.0,
+300.0
+],
+[
+"Gun",
+"Counter Buys & Luxuries",
+true,
+6,
+258.0,
+299.0
+],
+[
+"Sprint Upgrade",
+"",
+true,
+2,
+100.0,
+300.0
+],
+[
+"Core",
+"vende fortitude ou battle vest.",
+false,
+10,
+258.0,
+540.0
+],
+[
+"Mid Game",
+"rough L-R, can deviate with items on right",
+false,
+7,
+340.0,
+300.0
+],
+[
+"3200 gun",
+"pick 1 of these for gun investment if you would like more gun damage (i dont) more is also good for extra gun damage late, ordered best Left to right",
+true,
+6,
+504.0,
+199.0
+],
+[
+"Green Spike",
+"Pick one (1)",
+false,
+2,
+176.0,
+180.0
+],
+[
+"Mid Game (L>R)",
+"Toxic and Shredder, then Duration, Exposure, Rend",
+false,
+5,
+422.0,
+180.0
+],
+[
+"Late Game",
+"mostly luxury items, would recommend selling-intensifying magazine,active reload,stalker,cultist sacrifice and opening rounds for these.",
+false,
+7,
+586.0,
+199.0
+],
+[
+"Early Game",
+"Try to take anything that make you go faster or pervent you from being slow down.",
+false,
+7,
+586.0,
+180.0
+],
+[
+"Early Game",
+"L -> R",
+false,
+8,
+668.0,
+180.0
+],
+[
+"Anti-Tank/Heal",
+"",
+false,
+1,
+100.0,
+184.0
+],
+[
+"as needed (LATE STUFF)",
+"l-r for average usefulness",
+true,
+14,
+422.0,
+420.0
+],
+[
+"Optional late game counter!",
+"",
+true,
+2,
+176.0,
+184.0
+],
+[
+"Mid Game",
+"after rapid buy whatever you want (more spirit or gun depending on your team comp)",
+false,
+5,
+422.0,
+180.0
+],
+[
+"OPTIONAL GUN SPIKE (before tankbuster)",
+"",
+true,
+1,
+176.0,
+184.0
+],
+[
+"generic late",
+"somewhat l->r but you pick whatever you need",
+true,
+10,
+422.0,
+300.0
+],
+[
+"Mid Game",
+"Upgrades first if lacking walker slots, if not get toxic bullets at earliest convienence.",
+false,
+8,
+340.0,
+319.0
+],
+[
+"Green Spike",
+"Pick one 3200 (stam mastery always good later tho)",
+false,
+4,
+340.0,
+180.0
+],
+[
+"GREENS!",
+"This section contains cheap and expensive greens, never be afraid to reach for a green to die less",
+true,
+10,
+422.0,
+319.0
+],
+[
+"Greens",
+"Finish spike during the utility section, prolly after you upgrade to your first 3.2k purple",
+true,
+12,
+504.0,
+300.0
+],
+[
+"Post Lane (5K-20K)",
+"Now is when we start going wide to shore up our defenses, especially MR. Use flight to shift fights and get TC stacks.",
+false,
+7,
+586.0,
+180.0
+],
+[
+"Damage (Not dying that much)",
+"",
+false,
+2,
+176.0,
+184.0
+],
+[
+"Counters (READING WARNING)",
+"buy only after 4.8k Green",
+true,
+9,
+422.0,
+300.0
+],
+[
+"Early Game L to R -pick either grit or extra regen for spike",
+"",
+false,
+6,
+258.0,
+304.0
+]
+]

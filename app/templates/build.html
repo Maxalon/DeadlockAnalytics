@@ -14,10 +14,11 @@
     <div class="actions"><a class="btn" href="/planner?build={{ build.hero_id }}/{{ build.id }}">Open in editor</a></div>
   </div>
 </section>
+{% if tags %}<div class="tags">{% for t in tags %}<span class="tag">{% if t.icon %}<img src="{{ t.icon }}" alt="">{% endif %}<span>{{ t.name }}</span></span>{% endfor %}</div>{% endif %}
 {% if description %}<p class="pre" style="max-width:75ch">{{ description }}</p>{% endif %}
 
 {% for c in categories %}
-<section class="cat">
+<section class="cat{{ ' optional' if c.optional }}">
   <div class="cat-head"><h3>{{ c.name or "Items" }}</h3>{% if c.optional %}<span class="cat-opt">Optional</span>{% endif %}</div>
   {% if c.description %}<p class="cat-desc">{{ c.description }}</p>{% endif %}
   <div class="tile-row">

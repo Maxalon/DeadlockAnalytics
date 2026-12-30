@@ -226,6 +226,9 @@ test('POST /builds publishes through the bot; a bad body is refused', async () =
   assert.deepStrictEqual(ok, { status: 200, body: { hero_build_id: 42, version: 1 } });
   assert.strictEqual(gc.published[0].name, 'Haze');
   assert.strictEqual(gc.published[0].hero_build_id, undefined);
+  assert.deepStrictEqual(gc.published[0].tags, [0, 0, 0]);
+  await svc.handle('/builds', 'POST', new URLSearchParams(), { ...body, tags: [47026193, 'x', 36498494, 9] });
+  assert.deepStrictEqual(gc.published.pop().tags, [47026193, 0, 36498494]);
   await svc.handle('/builds', 'POST', new URLSearchParams(), { ...body, hero_build_id: 42, version: 1 });
   assert.deepStrictEqual([gc.published[1].hero_build_id, gc.published[1].version], [42, 1]);
   for (const bad of [null, {}, { ...body, hero_id: 'x' }, { ...body, name: ' ' }, { ...body, details: {} }]) {

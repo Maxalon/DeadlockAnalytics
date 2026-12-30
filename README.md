@@ -84,8 +84,12 @@ screen"; the last game data stays available offline). Styled after the game's ow
   The ability order is drawn as in the game, but its steps can be moved without starting over:
   drag one (on a touch screen hold it first) or tap it for buttons. It stops where its own
   ability's unlock or upgrades would get out of order.
+  "Layout in the game" shows the categories as the game's shop will: arranged automatically
+  until a box is resized by hand, moved by dragging (hold first on a touch screen). The sizes
+  are the game's own (`app/static/build-layout.js`), checked against real builds in
+  `tests/browser/layout.test.js`. A build has up to three tags, as in the game.
   Builds are saved per player ("Who are you?" in the menu). On phones it has Build / Shop /
-  Abilities / Stats tabs.
+  Abilities / Layout / Stats tabs.
 - "Export" in the editor: the build as text (Markdown) to copy, share or download, for pasting
   into a chat with an AI. It holds what is set up in the editor, as it is now, saved or not:
   the hero, name and description, the categories (core or optional, with their descriptions),

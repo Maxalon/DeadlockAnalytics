@@ -5,11 +5,13 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const DL = window.DL;
+  const Layout = window.BuildLayout;
   const { esc, num } = DL;
   const init = JSON.parse($("editor-state").textContent) || {};
   const UNLOCK = 2, POINTS = 1, TIER_COST = [1, 2, 5];
 
   const toInt = (v) => (v !== null && v !== "" && Number.isInteger(Number(v)) ? Number(v) : null);
+  const newCat = (name) => ({ name, description: "", optional: false, width: null, height: null, mods: [] });
   const state = {
     id: toInt(init.id),
     hero: toInt(init.hero),
@@ -20,19 +22,27 @@
       name: String(c.name || ""),
       description: String(c.description || ""),
       optional: !!c.optional,
+      width: Number(c.width) || null, // null: as wide as its items
+      height: Number(c.height) || null, // null: as tall as its content
       mods: (c.mods || []).map((m) => ({ id: toInt(m.ability_id), note: String(m.annotation || ""), prio: toInt(m.sell_priority), imbue: toInt(m.imbue_target_ability_id) }))
         .filter((m) => m.id !== null),
     })),
+    tags: (init.tags || []).map(toInt).filter(Boolean),
+    auto: true, // the layout: arranged automatically, or as the widths say
     order: (((init.details || {}).ability_order || {}).currency_changes || [])
       .map((c) => ({ id: toInt(c.ability_id), type: toInt(c.currency_type), delta: toInt(c.delta) }))
       .filter((c) => c.id !== null),
   };
-  if (!state.cats.length) state.cats.push({ name: "Items", description: "", optional: false, mods: [] });
+  // A build with widths of its own (from the game) keeps them. Full rows without a height are what
+  // this site used to publish, not somebody's layout.
+  state.auto = !!(init.details || {}).auto_layout || state.cats.every((c) => c.width === null || (c.width === 1030 && c.height === null));
+  if (!state.cats.length) state.cats.push(newCat("Items"));
   let target = 0;
   let dirty = false;
   let shop = null;
 
   const hero = () => DL.heroes.get(state.hero);
+  const catName = (c) => Layout.title(c.name) || "Items";
   const markDirty = () => { dirty = true; $("ed-msg").textContent = ""; };
   window.addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
 
@@ -66,21 +76,21 @@
   function targetLine() {
     const c = state.cats[target];
     const how = window.matchMedia("(pointer: coarse)").matches ? "tap an item to add it, hold it for details" : "tap an item to add it";
-    return c ? `Adding to <b>${esc(c.name || "Items")}</b> · ${how}` : "";
+    return c ? `Adding to <b>${esc(catName(c))}</b> · ${how}` : "";
   }
 
   function renderCats() {
     const { gone } = owned();
     $("ed-cats").innerHTML = state.cats.map((c, ci) => `
-      <section class="cat ed-cat${ci === target ? " target" : ""}" data-cat="${ci}">
+      <section class="cat ed-cat${c.optional ? " optional" : ""}${ci === target ? " target" : ""}" data-cat="${ci}">
         <div class="cat-head">
-          <input type="text" value="${esc(c.name)}" maxlength="64" data-field="name" aria-label="Category name" placeholder="Category name">
+          <input type="text" value="${esc(Layout.title(c.name))}" maxlength="256" data-field="name" aria-label="Category name" placeholder="Category name">
           <button type="button" class="target-btn" data-act="target" title="Items from the shop go here">${ci === target ? "Adding here" : "Add here"}</button>
           <button type="button" class="ic${c.optional ? " on" : ""}" data-act="optional" title="Optional categories aren't added to quick-buy in game">${c.optional ? "Optional" : "Core"}</button>
           <button type="button" class="ic" data-act="up" title="Move category up" ${ci ? "" : "disabled"}>↑</button>
           <button type="button" class="ic" data-act="del" title="Delete category">✕</button>
         </div>
-        <textarea rows="1" maxlength="2000" data-field="description" placeholder="Category description (optional)">${esc(c.description)}</textarea>
+        <textarea rows="1" maxlength="1024" data-field="description" placeholder="Category description (optional)">${esc(c.description)}</textarea>
         <div class="tile-row">
           ${c.mods.map((m, mi) => {
             const it = DL.items.get(m.id);
@@ -101,6 +111,7 @@
     state.cats[ci][el.dataset.field] = el.value;
     if (el.dataset.field === "name" && ci === target) $("ed-target").innerHTML = targetLine();
     markDirty();
+    layout.render();
   });
   $("ed-cats").addEventListener("click", (e) => {
     const catEl = e.target.closest("[data-cat]");
@@ -115,9 +126,9 @@
       if (target === ci) target = ci - 1; else if (target === ci - 1) target = ci;
       markDirty();
     } else if (act === "del") {
-      if (state.cats[ci].mods.length && !confirm(`Delete “${state.cats[ci].name || "Items"}” and its ${state.cats[ci].mods.length} items?`)) return;
+      if (state.cats[ci].mods.length && !confirm(`Delete “${catName(state.cats[ci])}” and its ${state.cats[ci].mods.length} items?`)) return;
       state.cats.splice(ci, 1);
-      if (!state.cats.length) state.cats.push({ name: "Items", description: "", optional: false, mods: [] });
+      if (!state.cats.length) state.cats.push(newCat("Items"));
       target = Math.min(target, state.cats.length - 1);
       markDirty();
     } else if (modEl) return editMod(ci, Number(modEl.dataset.mod));
@@ -126,7 +137,7 @@
     renderAll();
   });
   $("ed-add-cat").addEventListener("click", () => {
-    state.cats.push({ name: "New category", description: "", optional: false, mods: [] });
+    state.cats.push(newCat("New category"));
     target = state.cats.length - 1;
     markDirty();
     renderAll();
@@ -146,7 +157,7 @@
         ${imbueField}
         <label for="ed-note">Annotation (shown in game)</label><input type="text" id="ed-note" maxlength="200" value="${esc(m.note)}" placeholder="e.g. buy when behind, rush vs. healers">
         <label for="ed-prio">Sell priority (1–100, empty for none)</label><input type="number" id="ed-prio" min="1" max="100" value="${m.prio ?? ""}">
-        <label for="ed-move">Category</label><select id="ed-move">${state.cats.map((c, i) => `<option value="${i}"${i === ci ? " selected" : ""}>${esc(c.name || "Items")}</option>`).join("")}</select>
+        <label for="ed-move">Category</label><select id="ed-move">${state.cats.map((c, i) => `<option value="${i}"${i === ci ? " selected" : ""}>${esc(catName(c))}</option>`).join("")}</select>
         <div class="row"><button type="button" class="btn small ghost" data-mv="-1">← Earlier</button><button type="button" class="btn small ghost" data-mv="1">Later →</button><button type="button" class="btn small" data-done>Done</button><button type="button" class="link" data-rm>Remove</button></div>
       </div>`;
     DL.sheet(DL.itemTip(it) + form, (sheet) => {
@@ -208,11 +219,11 @@
   function addItem(it) {
     if (!state.cats[target]) target = 0;
     const where = state.cats.findIndex((c) => c.mods.some((m) => m.id === it.id));
-    if (where >= 0) return toast(`${it.name} is already in “${state.cats[where].name || "Items"}”`);
+    if (where >= 0) return toast(`${it.name} is already in “${catName(state.cats[where])}”`);
     state.cats[target].mods.push({ id: it.id, note: "", prio: null, imbue: null });
     markDirty();
     renderAll();
-    toast(`${it.name} → ${state.cats[target].name || "Items"}`);
+    toast(`${it.name} → ${catName(state.cats[target])}`);
   }
 
   // ---- ability order ----
@@ -393,6 +404,88 @@
     renderAbilities();
   });
 
+  // ---- layout in the game's shop ----
+  const pen = document.createElement("canvas").getContext("2d");
+  const measure = (text, font) => {
+    pen.font = `${font}, sans-serif`;
+    return pen.measureText(text).width;
+  };
+  // A height from the game only fits the content it was made for.
+  const contentKey = (c) => JSON.stringify([c.name, c.description, c.optional, c.mods.length]);
+  for (const c of state.cats) c.heightFor = contentKey(c);
+  /** Each category's size as it is now: the automatic layout, or the widths it was given. */
+  function sizes() {
+    if (state.auto) return Layout.arrange(state.cats.map((c) => ({ ...c, n: c.mods.length })), measure).map((width) => ({ width, height: null }));
+    return state.cats.map((c) => ({ width: c.width ?? Layout.widthFor(c.mods.length || 2), height: c.heightFor === contentKey(c) ? c.height : null }));
+  }
+  const layout = DL.layoutEditor($("ed-layout"), {
+    boxes: () => sizes().map((s, i) => ({ ...s, name: state.cats[i].name, description: state.cats[i].description, optional: state.cats[i].optional, items: state.cats[i].mods.map((m) => m.id) })),
+    auto: () => state.auto,
+    onMove(from, to) {
+      const aim = state.cats[target];
+      state.cats.splice(to, 0, ...state.cats.splice(from, 1));
+      target = state.cats.indexOf(aim);
+      markDirty();
+      renderAll();
+    },
+    onWidth(i, width) {
+      // The first change by hand keeps the rest as it was.
+      if (state.auto) sizes().forEach((s, k) => Object.assign(state.cats[k], s));
+      state.auto = false;
+      Object.assign(state.cats[i], { width, height: null });
+      markDirty();
+      layout.render();
+    },
+    onAuto() {
+      state.auto = true;
+      markDirty();
+      layout.render();
+    },
+  });
+
+  // ---- tags ----
+  // As in the game, a build has three places for tags: the game's own, or an ability or item.
+  const buildTags = JSON.parse($("editor-tags").textContent);
+  function tagOf(id) {
+    const own = buildTags.find((t) => t.id === id);
+    if (own) return own;
+    const thing = DL.abilities.get(id) || DL.items.get(id);
+    return thing ? { id, name: thing.name, icon: thing.image } : { id, name: "Unknown tag", icon: "" };
+  }
+  const tagIcon = (t) => (t.icon ? `<img src="${esc(t.icon)}" alt="">` : "");
+  function renderTags() {
+    $("ed-tags").innerHTML = [0, 1, 2].map((i) => {
+      const t = state.tags[i] && tagOf(state.tags[i]);
+      return t ? `<button type="button" class="tag" data-tag="${i}">${tagIcon(t)}<span>${esc(t.name)}</span></button>`
+        : `<button type="button" class="tag empty" data-tag="${i}"><span>+ Tag</span></button>`;
+    }).join("");
+  }
+  $("ed-tags").addEventListener("click", (e) => {
+    const slot = e.target.closest("[data-tag]");
+    if (!slot) return;
+    const at = Number(slot.dataset.tag);
+    const now = state.tags[at] || null;
+    const items = [...new Set(state.cats.flatMap((c) => c.mods.map((m) => m.id)))];
+    const group = (title, ids) => (ids.length ? `<h3>${title}</h3><div class="tag-list">${ids.map((id) => {
+      const t = tagOf(id);
+      return `<button type="button" class="tag${id === now ? " on" : ""}" data-pick="${id}" ${id !== now && state.tags.includes(id) ? "disabled" : ""}>${tagIcon(t)}<span>${esc(t.name)}</span></button>`;
+    }).join("")}</div>` : "");
+    DL.sheet(`<div class="tag-sheet"><h2>Build tag</h2>${now ? '<button type="button" class="btn ghost" data-pick="0">Remove this tag</button>' : ""}
+      ${buildTags.length ? group("Tags", buildTags.map((t) => t.id)) : '<p class="muted small">The game\'s tags aren\'t available right now; reload in a moment.</p>'}
+      ${group("Abilities", (hero()?.abilities || []).map((a) => a.id))}${group("Items in the build", items)}</div>`, (sheet) => {
+      sheet.addEventListener("click", (ev) => {
+        const b = ev.target.closest("[data-pick]");
+        if (!b) return;
+        const id = Number(b.dataset.pick);
+        if (id) state.tags[Math.min(at, state.tags.length)] = id;
+        else state.tags.splice(at, 1);
+        markDirty();
+        DL.closeSheet();
+        renderTags();
+      });
+    });
+  });
+
   // ---- souls, investment, stats ----
   function renderSummary() {
     const { all, gone } = owned();
@@ -460,7 +553,9 @@
     renderHero();
     renderCats();
     renderAbilities();
+    renderTags();
     renderSummary();
+    layout.render();
     shop?.refresh();
   }
 
@@ -479,6 +574,9 @@
           state.order = [];
           picked = null;
           for (const m of mods) m.imbue = null;
+          // Tags may name the old hero's abilities.
+          const old = new Set((hero()?.abilities || []).map((a) => a.id));
+          state.tags = state.tags.filter((t) => !old.has(t));
         }
         state.hero = id;
         markDirty();
@@ -490,17 +588,22 @@
 
   // ---- save / publish ----
   function payload(asNew) {
+    const size = sizes();
     return {
       id: asNew ? null : state.id,
       as_new: !!asNew,
       hero_id: state.hero,
       name: $("ed-name").value,
       description: $("ed-desc").value,
+      tags: state.tags,
       details: {
-        mod_categories: state.cats.map((c) => ({
+        auto_layout: state.auto,
+        mod_categories: state.cats.map((c, i) => ({
           name: c.name,
           description: c.description,
           optional: c.optional,
+          width: size[i].width,
+          height: size[i].height || undefined,
           mods: c.mods.map((m) => ({ ability_id: m.id, annotation: m.note || undefined, sell_priority: m.prio || undefined, imbue_target_ability_id: m.imbue || undefined })),
         })),
         ability_order: { currency_changes: state.order.map((s) => ({ ability_id: s.id, currency_type: s.type, delta: s.delta })) },
@@ -558,9 +661,11 @@
   $("ed-name").addEventListener("input", markDirty);
   $("ed-desc").addEventListener("input", markDirty);
   // What the export (export.js) reads: the build as it is now, saved or not.
-  DL.editor = { state, hero, imbueTarget };
+  DL.editor = { state, hero, imbueTarget, catName, tagOf };
 
-  DL.load().then(() => {
+  // The layout measures text, so it waits for its font (or does without, if that fails).
+  const fonts = Promise.all(Layout.FONTS.map((f) => document.fonts.load(f))).catch(() => {});
+  Promise.all([DL.load(), fonts]).then(() => {
     // Items no longer in the game are dropped, and the ability order is checked again.
     for (const c of state.cats) c.mods = c.mods.filter((m) => DL.items.has(m.id));
     if (!DL.heroes.has(state.hero)) state.hero = null;
@@ -574,7 +679,7 @@
       // Held on a touch screen: the item's tooltip, with the tap's action as a button.
       onHold: (it, el) => {
         const has = owned().all.has(it.id);
-        const sheet = DL.openTip(el, `<div class="tip-actions"><button type="button" class="btn" data-add ${has ? "disabled" : ""}>${has ? "In the build" : `Add to ${esc(state.cats[target]?.name || "Items")}`}</button></div>`);
+        const sheet = DL.openTip(el, `<div class="tip-actions"><button type="button" class="btn" data-add ${has ? "disabled" : ""}>${has ? "In the build" : `Add to ${esc(state.cats[target] ? catName(state.cats[target]) : "Items")}`}</button></div>`);
         sheet.querySelector("[data-add]").addEventListener("click", () => { DL.closeSheet(); addItem(it); });
       },
       dim: (it) => owned().all.has(it.id),
