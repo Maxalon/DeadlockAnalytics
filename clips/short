@@ -31,7 +31,8 @@ if [ "${1:-}" = --render ]; then
   "$here/guard.sh" wait
   step finish &
   pid=$!
-  for _ in $(seq 50); do docker inspect deadlock-short-finish >/dev/null 2>&1 && break; sleep 0.1; done
+  # Not before it runs: the guard takes a container that is only created for a finished one.
+  for _ in $(seq 100); do [ -z "$(docker ps -q --filter name=^deadlock-short-finish$ --filter status=running)" ] || break; sleep 0.1; done
   "$here/guard.sh" watch deadlock-short-finish 1800 || true
   wait $pid
   echo "$CLIPS_DIR/shorts/$match/short.mp4"
