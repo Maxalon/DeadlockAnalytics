@@ -242,7 +242,8 @@
     const h = hero();
     if (!h) {
       $("ed-abilities").innerHTML = '<p class="muted">Pick a hero first.</p>';
-      $("ed-order").innerHTML = "";
+      $("ed-order").innerHTML = $("ed-step").innerHTML = $("ed-order-count").textContent = "";
+      delete $("ed-order").dataset.hero;
       return;
     }
     const { unlocked, tiers } = abilityState(state.order);
@@ -256,18 +257,125 @@
           <span class="pips">${[0, 1, 2].map((i) => `<i class="${i < t ? "on" : ""}"></i>`).join("")}</span><span class="unl">${next}</span></button>
           <button type="button" class="ed-ab-info" data-info="${a.id}" aria-label="${esc(a.name)} details">Details</button></div>`;
     }).join("");
-    const byId = new Map(h.abilities.map((a) => [a.id, a]));
-    const seen = new Map();
-    $("ed-order").innerHTML = state.order.map((s, i) => {
-      const a = byId.get(s.id);
-      let label = "Unlock";
-      if (s.type === POINTS) {
-        seen.set(s.id, (seen.get(s.id) || 0) + 1);
-        label = `<b>T${seen.get(s.id)}</b>`;
-      }
-      return `<div class="ab-step${s.type === UNLOCK ? " unlock" : ""}" data-ability="${h.id}:${s.id}"><span class="n">${i + 1}</span><img src="${esc(a?.image)}" alt="">${label}<button type="button" data-rm-step="${i}" aria-label="Remove step">✕</button></div>`;
-    }).join("") + (state.order.length ? `<span class="muted small" style="align-self:center">${points} AP</span>` : '<span class="muted small">No steps yet.</span>');
+    $("ed-order-count").textContent = `${state.order.length} of ${h.abilities.length * 4} steps · ${points} AP`;
+    renderBoard();
+    renderStepBar();
   }
+
+  // The order as the game draws it (its citadel_ui_ability_order panel): a row per ability, a
+  // column per step. A column is one tap target, in bands of eight that sit side by side where
+  // there is room.
+  const BAND = 8;
+  let picked = null; // the step the buttons under the board act on
+  /** Where a step may go: anywhere between its own ability's step before and after it. */
+  function stepRange(i) {
+    const { id } = state.order[i];
+    let first = i, last = i;
+    while (first > 0 && state.order[first - 1].id !== id) first--;
+    while (last < state.order.length - 1 && state.order[last + 1].id !== id) last++;
+    return [first, last];
+  }
+  function moved(from, to) {
+    const order = [...state.order];
+    order.splice(to, 0, ...order.splice(from, 1));
+    return order;
+  }
+  /** Draws `order`; `held`: the step being dragged { at, first, last }. Keeps the columns' elements. */
+  function renderBoard(order = state.order, held = null) {
+    const h = hero();
+    const board = $("ed-order");
+    const total = h.abilities.length * 4;
+    if (board.dataset.hero !== String(h.id)) {
+      board.dataset.hero = h.id;
+      board.innerHTML = Array.from({ length: Math.ceil(total / BAND) }, (_, b) => `<div class="sk-band">
+          <div class="sk-icons">${h.abilities.map((a) => `<img src="${esc(a.image)}" alt="" title="${esc(a.name)}">`).join("")}</div>
+          ${Array.from({ length: Math.min(BAND, total - b * BAND) }, () => '<button type="button" class="sk-step"></button>').join("")}</div>`).join("");
+    }
+    const tiers = new Map();
+    board.classList.toggle("dragging", !!held);
+    board.querySelectorAll(".sk-step").forEach((el, i) => {
+      const s = order[i];
+      let label = "";
+      let pip = "";
+      if (s?.type === UNLOCK) {
+        label = "Unlock";
+        pip = '<i class="unlock"></i>';
+      } else if (s) {
+        const t = (tiers.get(s.id) || 0) + 1;
+        tiers.set(s.id, t);
+        label = `T${t}`;
+        pip = `<i>${TIER_COST[t - 1]}</i>`;
+      }
+      el.disabled = !s;
+      el.classList.toggle("on", !!s && i === (held ? held.at : picked));
+      el.classList.toggle("off", !!held && (i < held.first || i > held.last));
+      el.setAttribute("aria-label", s ? `Step ${i + 1}: ${label} ${DL.abilities.get(s.id)?.name || ""}` : `Step ${i + 1}: empty`);
+      el.setAttribute("aria-pressed", !!s && i === picked);
+      el.innerHTML = `<span class="n">${i + 1}</span>${h.abilities.map((a) => `<span class="cell">${s?.id === a.id ? pip : ""}</span>`).join("")}`;
+    });
+  }
+  function renderStepBar() {
+    const s = state.order[picked];
+    if (!s) {
+      const touch = window.matchMedia("(pointer: coarse)").matches;
+      $("ed-step").innerHTML = state.order.length
+        ? `<p class="muted small">${touch ? "Hold a step and slide it to move it, or tap it for more." : "Drag a step to move it, or click it for more."} It stops where its ability's unlock or upgrades would get out of order.</p>` : "";
+      return;
+    }
+    const [first, last] = stepRange(picked);
+    const tier = state.order.slice(0, picked + 1).filter((x) => x.id === s.id && x.type === POINTS).length;
+    $("ed-step").innerHTML = `<p><b>${picked + 1}. ${s.type === UNLOCK ? "Unlock" : `T${tier}`}</b> ${esc(DL.abilities.get(s.id)?.name)}</p>
+      <div class="sk-actions"><button type="button" class="btn ghost" data-step-act="-1" ${picked > first ? "" : "disabled"}>← Earlier</button>
+      <button type="button" class="btn ghost" data-step-act="1" ${picked < last ? "" : "disabled"}>Later →</button>
+      <button type="button" class="btn ghost" data-step-act="info">Details</button>
+      <button type="button" class="btn ghost neg" data-step-act="rm">Remove</button></div>`;
+  }
+  function moveStep(from, to) {
+    if (to !== from) {
+      state.order = moved(from, to);
+      markDirty();
+    }
+    picked = to;
+    renderAbilities();
+  }
+  $("ed-order").addEventListener("click", (e) => {
+    const el = e.target.closest(".sk-step");
+    if (!el || el.disabled) return;
+    const i = [...$("ed-order").querySelectorAll(".sk-step")].indexOf(el);
+    picked = picked === i ? null : i;
+    renderAbilities();
+  });
+  $("ed-step").addEventListener("click", (e) => {
+    const act = e.target.closest("[data-step-act]")?.dataset.stepAct;
+    const s = state.order[picked];
+    if (!act || !s) return;
+    if (act === "info") DL.sheet(DL.abilityTip(DL.abilities.get(s.id)));
+    else if (act === "rm") {
+      state.order.splice(picked, 1);
+      state.order = validOrder(state.order);
+      picked = null;
+      markDirty();
+      renderAbilities();
+    } else {
+      const to = picked + Number(act);
+      const [first, last] = stepRange(picked);
+      if (to < first || to > last) return;
+      moveStep(picked, to);
+      // The bar was drawn again: keep a keyboard's place in it.
+      ($("ed-step").querySelector(`[data-step-act="${act}"]:enabled`) || $("ed-order").querySelectorAll(".sk-step")[to]).focus();
+    }
+  });
+  DL.reorder($("ed-order"), {
+    selector: ".sk-step:enabled",
+    range: stepRange,
+    onMove(from, to) {
+      const [first, last] = stepRange(from);
+      renderBoard(moved(from, to), { at: to, first, last });
+    },
+    onDrop: moveStep,
+    onCancel: () => renderAbilities(),
+  });
+
   $("ed-abilities").addEventListener("click", (e) => {
     const info = e.target.closest("[data-info]");
     if (info) {
@@ -280,20 +388,9 @@
     const { unlocked, tiers } = abilityState(state.order);
     if (!unlocked.has(id)) state.order.push({ id, type: UNLOCK, delta: -1 });
     else if ((tiers.get(id) || 0) < 3) state.order.push({ id, type: POINTS, delta: -TIER_COST[tiers.get(id) || 0] });
+    picked = null;
     markDirty();
     renderAbilities();
-  });
-  $("ed-order").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-rm-step]");
-    if (b) {
-      state.order.splice(Number(b.dataset.rmStep), 1);
-      state.order = validOrder(state.order);
-      markDirty();
-      renderAbilities();
-      return;
-    }
-    const step = e.target.closest("[data-ability]");
-    if (step) DL.openTip(step);
   });
 
   // ---- souls, investment, stats ----
@@ -380,6 +477,7 @@
         if (id !== state.hero && lost && !confirm(`Changing the hero clears ${lost}. Continue?`)) return;
         if (id !== state.hero) {
           state.order = [];
+          picked = null;
           for (const m of mods) m.imbue = null;
         }
         state.hero = id;
