@@ -1,6 +1,8 @@
 """The short maker (clips/shorts): what the timeline finds, what the check lets through."""
 
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,7 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "clips"))
 
-from shorts import check, director, film, inspect  # noqa: E402
+from shorts import check, director, film, inspect, mend  # noqa: E402
 from shorts.timeline import Event, Timeline, company, multi_kills, spans  # noqa: E402
 
 
@@ -226,3 +228,64 @@ def test_broken_clips_are_not_put_together(tmp_path, monkeypatch):
     monkeypatch.setattr(inspect, "sheet", lambda *a, **k: None)
     with pytest.raises(SystemExit, match="part-1.mp4: 1 of 40 frames"):
         steps.look([tmp_path / "part-1.mp4"], tmp_path)
+
+
+def test_bad_frames_close_together_are_one_moment():
+    assert mend.moments([300, 10, 12, 40]) == [(10, 40), (300, 300)]
+
+
+def test_a_piece_starts_on_a_tick_and_has_good_frames_around():
+    video = {"name": "a", "clip": {"start": "1000t", "end": "2000t"}, "output": "/output/x/a.mp4"}
+    again, place = mend.piece(video, (101, 104), 2, 128)
+    start, end = (int(again["clip"][k][:-1]) for k in ("start", "end"))
+    assert again["output"] == place["piece"] == "/output/x/a.again-2.mp4"
+    assert place["first"] == (start - 1000) * 2 <= 101 - mend.PAD
+    assert (end - 1000) * 2 >= 105 + mend.PAD
+
+
+def test_a_piece_that_is_a_frame_off_is_fitted_in_by_the_good_frames():
+    truth = turning([4] * 60)
+    whole = truth[:20] + [truth[14]] * 3 + truth[23:]
+    for off in (-2, 0, 3):
+        assert mend.slip(whole, truth[8 + off : 35 + off], 8, (20, 22)) == off
+
+
+def test_a_mended_video_has_every_frame_once():
+    truth = list(range(100))
+    whole = truth[:20] + [0] * 3 + truth[23:70] + [0] + truth[71:]
+    pieces = [(8, (20, 22), 1), (60, (70, 70), -1)]
+    inputs = [whole, truth[9:36], truth[59:84]]
+    assert [x for n, a, b in mend.cuts(100, pieces) for x in inputs[n][a:b]] == truth
+    assert mend.cuts(10, [(-12, (0, 9), 0)]) == [(1, 12, 22)]
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_broken_video_is_mended(tmp_path, monkeypatch):
+    """A whole round with real files: found, asked for again, put in, in order."""
+    monkeypatch.setattr(mend, "WORK", tmp_path)
+    monkeypatch.setenv("DLR_FILM_FPS", "128")
+    out = tmp_path / "output"
+    out.mkdir()
+
+    def video(name, numbers):
+        raw = b"".join(bytes(min(255, max(0, 2 * (x - 4 * n) + 100)) for x in range(320)) * 180 for n in numbers)
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gray", "-s", "320x180", "-r", "120"]
+            + ["-i", "-", "-c:v", "libx264", "-crf", "5", "-pix_fmt", "yuv420p", str(out / name)],
+            input=raw,
+            check=True,
+        )
+
+    video("a.mp4", [*range(30), 24, 24, *range(32, 60)])
+    job, again = tmp_path / "job.json", tmp_path / "again.json"
+    job.write_text(
+        json.dumps({"videos": [{"name": "a", "clip": {"start": "50t", "end": "80t"}, "output": "/output/a.mp4"}]})
+    )
+    monkeypatch.setattr(sys, "argv", ["mend", str(job), str(again)])
+    assert mend.main() == 3
+    asked = json.loads(again.read_text())["videos"][0]
+    first, last = ((int(asked["clip"][k][:-1]) - 50) * 2 for k in ("start", "end"))
+    video("a.again-1.mp4", range(first + 1, last + 1))  # one frame off, as it can happen
+    assert mend.main() == 0
+    assert len(inspect.frames(str(out / "a.mp4"))) == 60 and mend.rate(out / "a.mp4") == 120
+    assert not again.exists() and not (out / "a.again-1.mp4").exists()

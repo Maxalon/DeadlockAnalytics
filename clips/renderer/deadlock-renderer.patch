@@ -1,5 +1,34 @@
+diff --git a/capture-layer/capture_layer.c b/capture-layer/capture_layer.c
+index c183c2f..8ba4aa9 100644
+--- a/capture-layer/capture_layer.c
++++ b/capture-layer/capture_layer.c
+@@ -755,6 +755,15 @@ static VKAPI_ATTR VkResult VKAPI_CALL layer_QueuePresentKHR(VkQueue queue, const
+     return VK_SUCCESS;
+ }
+ 
++// ---------------------------------------------------------------- slow GPUs
++
++// The game gives up on a fence after 0.25 s and then goes on without drawing, so a GPU that needs
++// longer for a frame gets the time.
++#define MIN_WAIT_NS 60000000000ull
++static VKAPI_ATTR VkResult VKAPI_CALL layer_WaitForFences(VkDevice device, uint32_t n, const VkFence *fences, VkBool32 all, uint64_t timeout) {
++    return dev_get(device)->WaitForFences(device, n, fences, all, timeout && timeout < MIN_WAIT_NS ? MIN_WAIT_NS : timeout);
++}
++
+ // ---------------------------------------------------------------- dispatch
+ 
+ static PFN_vkVoidFunction intercept(const char *name) {
+@@ -763,7 +772,7 @@ static PFN_vkVoidFunction intercept(const char *name) {
+     if (!strcmp(name, "vkGetPhysicalDeviceProperties2KHR")) return (PFN_vkVoidFunction)layer_GetPhysicalDeviceProperties2;
+     I(DestroyDevice); I(GetDeviceQueue); I(GetDeviceQueue2);
+     I(CreateSwapchainKHR); I(DestroySwapchainKHR); I(GetSwapchainImagesKHR); I(AcquireNextImageKHR);
+-    I(AcquireNextImage2KHR); I(QueuePresentKHR);
++    I(AcquireNextImage2KHR); I(QueuePresentKHR); I(WaitForFences);
+ #undef I
+     return NULL;
+ }
 diff --git a/crates/renderer/src/capture/ffmpeg.rs b/crates/renderer/src/capture/ffmpeg.rs
-index 1eb39d5..5143f0a 100644
+index 1eb39d5..0414812 100644
 --- a/crates/renderer/src/capture/ffmpeg.rs
 +++ b/crates/renderer/src/capture/ffmpeg.rs
 @@ -108,7 +108,7 @@ pub fn spawn(spec: &EncodeSpec<'_>, sc: Swapchain, fifo: &Path) -> Result<Child,
@@ -7,12 +36,28 @@ index 1eb39d5..5143f0a 100644
      let mut cmd = ffmpeg();
      cmd.args(["-f", "rawvideo", "-pix_fmt", pix_fmt, "-video_size", &format!("{}x{}", sc.width, sc.height)])
 -        .args(["-framerate", &spec.fps.to_string(), "-i"])
-+        .args(["-framerate", &crate::PLAYBACK_FPS.to_string(), "-i"])
++        .args(["-framerate", &crate::playback_fps().to_string(), "-i"])
          .arg(fifo)
          .args(["-c:v", encoder, "-pix_fmt", "yuv420p", "-preset", preset]);
      match spec.encoder {
+diff --git a/crates/renderer/src/capture/mod.rs b/crates/renderer/src/capture/mod.rs
+index a4f162d..905ff53 100644
+--- a/crates/renderer/src/capture/mod.rs
++++ b/crates/renderer/src/capture/mod.rs
+@@ -200,9 +200,9 @@ async fn run(
+     drive: Drive<'_>,
+ ) -> Result<Option<lockstep::Report>, CaptureError> {
+     let dir = spec.capture_dir;
+-    // generous upper bound: even software rendering manages a frame per second
++    // generous upper bound: 4K takes this server's graphics chip about 4 s a frame
+     let per_frame = match drive {
+-        Drive::FreeRun => Duration::from_secs(2),
++        Drive::FreeRun => Duration::from_secs(12),
+         Drive::Lockstep(ls) => Duration::from_secs(2) + ls.delay + ls.pace.unwrap_or_default(),
+     };
+     let timeout = Duration::from_secs(60) + per_frame * u32::try_from(spec.frames + spec.skip_frames).unwrap_or(u32::MAX);
 diff --git a/crates/renderer/src/game/session.rs b/crates/renderer/src/game/session.rs
-index 256247f..8f360e1 100644
+index 256247f..49e76ba 100644
 --- a/crates/renderer/src/game/session.rs
 +++ b/crates/renderer/src/game/session.rs
 @@ -267,6 +267,11 @@ impl GameSession {
@@ -27,20 +72,21 @@ index 256247f..8f360e1 100644
          self.loaded_demo = Some(demo.to_path_buf());
          Ok(())
      }
-@@ -309,6 +314,12 @@ impl GameSession {
+@@ -309,6 +314,13 @@ impl GameSession {
          }
          // every rendered frame advances exactly 1/fps of demo time
          v.send(&format!("host_framerate {fps}")).await?;
-+        // A game that gets ahead of a slow GPU presents images it never drew into, which still show
-+        // an older frame. With DLR_MAX_FPS below what the GPU manages in the heaviest scene, every
-+        // frame is finished before the next one starts; the video's own frame rate stays the same.
++        // The game's main loop waits about 0.2 s for the frame before to be presented, then gives up
++        // and presents an image it never drew into, which still shows an older frame ("looped for
++        // 21 iterations without a present event" in its log). With DLR_MAX_FPS well below what the
++        // GPU manages in the heaviest scene that wait is always over in time.
 +        if let Some(max) = std::env::var("DLR_MAX_FPS").ok().and_then(|s| s.parse::<f32>().ok()).filter(|m| *m > 0.0) {
 +            v.send(&format!("fps_max {max}")).await?;
 +        }
          v.sync(SYNC_TIMEOUT).await?;
          tokio::time::sleep(CAMERA_SETTLE).await;
          Ok(())
-@@ -317,6 +328,7 @@ impl GameSession {
+@@ -317,6 +329,7 @@ impl GameSession {
      /// Leaves the game paused at normal speed after a capture.
      pub async fn finish_shot(&self) -> Result<(), GameError> {
          self.vcon.send("demo_pause").await?;
@@ -63,36 +109,73 @@ index bae2fd3..5cad0a6 100644
              ("setting.defaultres", width.to_string()),
              ("setting.defaultresheight", height.to_string()),
 diff --git a/crates/renderer/src/lib.rs b/crates/renderer/src/lib.rs
-index 3b73a04..216da6e 100644
+index 3b73a04..e7c826a 100644
 --- a/crates/renderer/src/lib.rs
 +++ b/crates/renderer/src/lib.rs
-@@ -56,7 +56,14 @@ pub use self::spec::VideoSpec;
+@@ -54,9 +54,25 @@ pub use self::config::Config;
+ pub use self::render::{RenderError, Rendered, Renderer};
+ pub use self::spec::VideoSpec;
  
- /// Frame rate of every video. Audio sync is validated at exactly this rate (the game's sound
- /// pipeline timing differs at other rates).
+-/// Frame rate of every video. Audio sync is validated at exactly this rate (the game's sound
+-/// pipeline timing differs at other rates).
 -pub const FPS: u32 = 60;
++/// Frames filmed per second of the match (`DLR_FILM_FPS`).
 +///
-+/// One frame per demo tick: a player's own view only moves from tick to tick, so at 60 fps four
-+/// frames a second would show two ticks at once, a visible hitch.
-+pub const FPS: u32 = 64;
++/// A demo has 64 ticks a second and the game moves evenly at whole multiples of that; at 60, four
++/// frames a second would show two ticks at once, a visible hitch. Audio sync is validated at 60 only.
++pub fn film_fps() -> u32 {
++    static FPS: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| fps_from_env("DLR_FILM_FPS", 64));
++    *FPS
++}
 +
-+/// What the finished video plays at. Phones and video sites play 60; converting 64 to it would
-+/// drop frames again, so the frames are kept and play 6 % slower.
-+pub const PLAYBACK_FPS: u32 = 60;
++/// What the finished video plays at (`DLR_PLAYBACK_FPS`). Screens show 60 or 120; converting 64 or
++/// 128 to it would drop frames again, so all frames are kept and play 6 % slower.
++pub fn playback_fps() -> u32 {
++    static FPS: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| fps_from_env("DLR_PLAYBACK_FPS", 60));
++    *FPS
++}
++
++fn fps_from_env(name: &str, default: u32) -> u32 {
++    std::env::var(name).ok().and_then(|s| s.parse().ok()).filter(|f| (1..=480).contains(f)).unwrap_or(default)
++}
  
  /// Deadlock's Steam app id.
  pub const DEADLOCK_APP_ID: &str = "1422450";
+diff --git a/crates/renderer/src/plan.rs b/crates/renderer/src/plan.rs
+index 1b3db04..e61c918 100644
+--- a/crates/renderer/src/plan.rs
++++ b/crates/renderer/src/plan.rs
+@@ -252,7 +252,7 @@ pub fn plan(info: &DemoInfo, v: &VideoSpec) -> Result<Plan, PlanError> {
+         .collect::<Result<Vec<_>, _>>()
+         .map_err(|e| PlanError::Hud(e.to_string()))?;
+     let rate = f64::from(info.tick_rate);
+-    let fps = f64::from(crate::FPS);
++    let fps = f64::from(crate::film_fps());
+     let clip: &Clip = &v.clip;
+     let mut ctx = Ctx { info, killer: None, victim: None };
+     let ticks = |s: f64| u32::try_from(count(s, rate).unwrap_or(0)).unwrap_or(u32::MAX);
 diff --git a/crates/renderer/src/render.rs b/crates/renderer/src/render.rs
-index f540614..98f791d 100644
+index f540614..dd39ddc 100644
 --- a/crates/renderer/src/render.rs
 +++ b/crates/renderer/src/render.rs
-@@ -119,6 +119,9 @@ impl Renderer {
+@@ -118,7 +118,10 @@ impl Renderer {
+ 
      async fn execute(&mut self, p: &Prepared<'_>, name: &str) -> Result<Rendered, RenderError> {
          let segments = &p.plan.segments;
-         let fps = crate::FPS;
-+        if p.video.audio && fps != crate::PLAYBACK_FPS {
+-        let fps = crate::FPS;
++        let fps = crate::film_fps();
++        if p.video.audio && fps != crate::playback_fps() {
 +            tracing::warn!("{name}: the sound will not match the picture, which plays slower than it was filmed");
 +        }
          // a single silent segment is encoded straight into the output; everything else is joined
          let direct = segments.len() == 1 && !p.video.audio;
          let audio_path = hidden_sibling(&p.output, "audio.f32");
+@@ -249,7 +252,7 @@ async fn prepare<'a>(
+         plan.end_tick,
+         plan.segments.len(),
+         plan.segments.iter().map(|s| s.frames).sum::<u64>(),
+-        crate::FPS
++        crate::film_fps()
+     );
+     Ok(Prepared { video, settings, out, output, encoder, demo, plan, tick_rate: info.tick_rate })
+ }

@@ -12,14 +12,18 @@ replay is played in the real game by [deadlock-renderer](https://github.com/dead
 3. **Check** (`shorts/check.py`): every time and event has to be in the timeline, quotes have to be
    all-chat by the letter, named heroes have to be part of what is shown. What fails goes back to Claude,
    and a plan that stays wrong is never rendered. An edited `plan.json` is checked again before rendering.
-4. **Film** (`shorts/film.py`, `render.sh`): one clip each at 1080x1920, then captions and the cut.
+4. **Film** (`shorts/film.py`, `film.sh`): one clip each at 1080x1920.
+5. **Look and mend** (`shorts/inspect.py`, `shorts/mend.py`): every frame is compared with the ones before it.
+   Where a clip shows an old picture again or hitches, only that moment is filmed again and put in. A clip
+   that stays broken is never used. `part-<n>.png` shows 24 consecutive frames of each clip.
+6. **Cut**: captions, and the clips in one video.
 
-5. **Look** (`shorts/inspect.py`): every frame is compared with the ones before it. A clip that shows an old
-   picture again or hitches is not put together. `part-<n>.png` shows 24 consecutive frames of each clip.
+The renderer is patched for a slow GPU. The game waits only about 0.2 s for a frame to be finished, then gets
+ahead and presents images it never drew into, and an old picture is filmed. `DLR_MAX_FPS` gives every frame time:
+2 a second for 1080p, 0.5 for 4K. It films one frame per replay tick (64/s, played at 60), or two for screens with
+120 Hz: `DLR_FILM_FPS=128 DLR_PLAYBACK_FPS=120`.
 
-The renderer is patched for a slow GPU. A game that gets ahead of it presents images it never drew into, and an
-old picture is filmed. `DLR_MAX_FPS` (2 here) gives every frame time to finish, so a minute of video takes over
-half an hour. It also films one frame per replay tick (64/s), played at 60.
+`film.sh` films any job of the renderer that way, and `publish` puts the result on the site's Clips page.
 
 `guard.sh` keeps the renderer out of the way: it waits for, and freezes during, any other video encoding
 on the server (Jellyfin). Everything lands in `$CLIPS_DIR/shorts/<match>/`: `timeline.txt`, `plan.json`,

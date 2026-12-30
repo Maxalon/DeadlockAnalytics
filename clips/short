@@ -27,7 +27,7 @@ account=$(sed -n 's/^SHORT_ACCOUNT=//p' "$CLIPS_DIR/.env")
 
 if [ "${1:-}" = --render ]; then
   step job
-  "$here/render.sh" "/jobs/short/$match.yaml"
+  "$here/film.sh" "/jobs/short/$match.json"
   "$here/guard.sh" wait
   step finish &
   pid=$!

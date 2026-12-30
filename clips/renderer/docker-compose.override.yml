@@ -5,6 +5,8 @@ services:
       VK_LOADER_DRIVERS_SELECT: "*intel*"
       DLR_DEMO_SETTLE_SECS: "20"
       DLR_MAX_FPS: "${DLR_MAX_FPS:-2}"   # frames filmed per second of real time: always enough for this GPU
+      DLR_FILM_FPS: "${DLR_FILM_FPS:-64}"           # 64 or 128: the replay has 64 steps a second
+      DLR_PLAYBACK_FPS: "${DLR_PLAYBACK_FPS:-60}"   # 60 for 64, 120 for 128
       DLR_GPU_MEM_LEVEL: "${DLR_GPU_MEM_LEVEL:-2}"   # texture detail, 3 is the most; 3 ran out of memory here
     devices: !override
       - /dev/dri:/dev/dri

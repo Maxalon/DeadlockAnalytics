@@ -113,7 +113,7 @@ def load(match: int) -> tuple[Path, dict, Timeline]:
 
 def job(match: int, account: int) -> None:
     _, made, line = load(match)
-    out = WORK / "jobs" / "short" / f"{match}.yaml"
+    out = WORK / "jobs" / "short" / f"{match}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     (WORK / "output" / f"short-{match}").mkdir(parents=True, exist_ok=True)
     spec = film.job(made, line, account, f"/demos/{match}.dem", f"/output/short-{match}")
