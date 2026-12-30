@@ -1,0 +1,30 @@
+#!/bin/bash
+# Puts a finished clip on the site's Clips page (app/clips.py), or replaces it.
+#   clips/publish <name> "<title>" <match id> <file.mp4>="<label>" [<file.mp4>="<label>" ...]
+# The first file is the one the page plays. POSTER_AT=<seconds> picks the picture shown before that.
+set -euo pipefail
+[ $# -ge 4 ] || { sed -n '2,4s/^# \{0,1\}//p' "$0"; exit 2; }
+name=$1 title=$2 match=$3; shift 3
+[[ $name =~ ^[a-z0-9][a-z0-9-]{0,79}$ ]] || { echo "name: small letters, digits and dashes"; exit 2; }
+[[ $match =~ ^[0-9]{1,15}$ ]] || { echo "match id: digits"; exit 2; }
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+chmod 755 "$work"
+versions=()
+for v in "$@"; do
+  file=${v%%=*} label=${v#*=}
+  [[ $(basename "$file") =~ ^[a-z0-9][a-z0-9-]{0,79}\.mp4$ ]] || { echo "$file: small letters, digits and dashes, .mp4"; exit 2; }
+  install -m 644 "$file" "$work/"
+  versions+=("$(basename "$file")" "$label")
+done
+python3 - "$title" "$match" "${versions[@]}" > "$work/clip.json" <<'PY'
+import json, sys, time
+title, match, *v = sys.argv[1:]
+print(json.dumps({"title": title, "match_id": int(match), "made_at": int(time.time()),
+                  "versions": [{"file": f, "label": n} for f, n in zip(v[::2], v[1::2])]}, ensure_ascii=False))
+PY
+# Copied next to the others first and renamed when whole, so the page never shows half a clip.
+docker run --rm -v "$work:/new:ro" -v "${CLIPS_VOLUME:-deadlockanalytics_clips}:/clips" --entrypoint sh deadlock-shorts -c '
+  set -e; rm -rf "/clips/.$1"; cp -r /new "/clips/.$1"
+  ffmpeg -v error -ss "$3" -i "/clips/.$1/$2" -frames:v 1 -vf scale=1280:-2 -q:v 3 "/clips/.$1/poster.jpg"
+  chmod -R a+rX "/clips/.$1"; rm -rf "/clips/$1"; mv "/clips/.$1" "/clips/$1"' sh "$name" "${versions[0]}" "${POSTER_AT:-1}"
+echo "on the Clips page: /clips#$name"

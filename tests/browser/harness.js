@@ -42,6 +42,15 @@ after(async () => {
   server?.kill();
 });
 
+/** A page without the game UI. */
+async function openPlain(t, url, options = PHONE) {
+  const context = await browser.newContext(options);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.goto(base + url);
+  return page;
+}
+
 /** A page with the game UI loaded, and the helpers the tests share. */
 async function open(t, url = "/items", options = PHONE) {
   const context = await browser.newContext(options);
@@ -102,4 +111,4 @@ async function open(t, url = "/items", options = PHONE) {
   return h;
 }
 
-module.exports = { open, PHONE, DESKTOP };
+module.exports = { open, openPlain, PHONE, DESKTOP };
