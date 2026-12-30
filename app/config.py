@@ -12,6 +12,8 @@ def _int(name: str, default: int) -> int:
 @dataclass(frozen=True)
 class Settings:
     database_path: str = field(default_factory=lambda: os.environ.get("DATABASE_PATH", "/data/deadlock.sqlite3"))
+    # Finished videos, one folder each (see clips.py); the site only reads them.
+    clips_path: str = field(default_factory=lambda: os.environ.get("CLIPS_PATH", "/clips"))
     api_base: str = field(default_factory=lambda: os.environ.get("DEADLOCK_API_BASE", "https://api.deadlock-api.com"))
     # Optional; raises the deadlock-api rate limits. Sent as X-API-KEY.
     api_key: str = field(default_factory=lambda: os.environ.get("DEADLOCK_API_KEY", ""))

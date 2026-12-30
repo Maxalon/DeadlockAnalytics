@@ -19,6 +19,7 @@ services:
       FETCHER_URL: http://fetcher:8001
     volumes:
       - deadlock_data:/data
+      - clips:/clips:ro   # finished videos, put there by clips/publish
     networks:
       - edge
       - default
@@ -39,6 +40,7 @@ services:
 volumes:
   deadlock_data:
   fetcher_data:
+  clips:
 
 networks:
   edge:

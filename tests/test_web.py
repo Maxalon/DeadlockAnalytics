@@ -374,3 +374,44 @@ def test_hero_records_come_from_our_own_history_when_it_knows_more(tmp_path, mat
     # a history-only match shows the tracked player's record too
     page = c.get("/matches/2").text
     assert "1 on Vindicta, 100% won · 1 total" in page
+
+
+def make_clip(folder, name="double-kill", **about):
+    import json
+
+    d = folder / name
+    d.mkdir(parents=True)
+    (d / "1440p.mp4").write_bytes(b"0123456789" * 300)
+    (d / "4k.mp4").write_bytes(b"4k")
+    (d / "poster.jpg").write_bytes(b"jpg")
+    versions = [{"file": "1440p.mp4", "label": "1440p"}, {"file": "4k.mp4", "label": "4K"}]
+    (d / "clip.json").write_text(json.dumps({"title": "A & B", "made_at": 100, "versions": versions} | about))
+    return d
+
+
+def test_clips_are_listed_newest_first_and_half_copied_ones_are_not(tmp_path):
+    c, _ = client(tmp_path, clips_path=str(tmp_path / "clips"))
+    assert "No clips yet" in c.get("/clips").text
+    make_clip(tmp_path / "clips", title="Older")
+    make_clip(tmp_path / "clips", "newer", title="Newer", made_at=200, match_id=7)
+    (make_clip(tmp_path / "clips", "copying", title="Copying") / "4k.mp4").unlink()
+    page = c.get("/clips").text
+    assert page.index("Newer") < page.index("Older")
+    assert "Copying" not in page and "/matches/7" in page
+
+
+def test_a_clip_can_be_sought_and_downloaded(tmp_path):
+    c, _ = client(tmp_path, clips_path=str(tmp_path / "clips"))
+    make_clip(tmp_path / "clips")
+    part = c.get("/clips/double-kill/1440p.mp4", headers={"range": "bytes=5-9", "accept-encoding": "gzip"})
+    assert (part.status_code, part.content) == (206, b"56789")
+    whole = c.get("/clips/double-kill/4k.mp4?download=1")
+    assert 'filename="double-kill-4k.mp4"' in whole.headers["content-disposition"]
+
+
+def test_only_clips_are_served_from_the_clips_folder(tmp_path):
+    c, _ = client(tmp_path, clips_path=str(tmp_path / "clips"))
+    make_clip(tmp_path / "clips")
+    (tmp_path / "secret.mp4").write_bytes(b"no")
+    for url in ("/clips/double-kill/clip.json", "/clips/%2e%2e/secret.mp4", "/clips/double-kill/..%2f..%2fsecret.mp4"):
+        assert c.get(url).status_code == 404, url
