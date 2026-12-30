@@ -4,6 +4,7 @@ services:
     environment:
       VK_LOADER_DRIVERS_SELECT: "*intel*"
       DLR_DEMO_SETTLE_SECS: "20"
+      DLR_MAX_FPS: "${DLR_MAX_FPS:-2}"   # frames filmed per second of real time: always enough for this GPU
       DLR_GPU_MEM_LEVEL: "${DLR_GPU_MEM_LEVEL:-2}"   # texture detail, 3 is the most; 3 ran out of memory here
     devices: !override
       - /dev/dri:/dev/dri

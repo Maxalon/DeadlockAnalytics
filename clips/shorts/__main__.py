@@ -18,7 +18,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import check, director, film
+from . import check, director, film, inspect
 from .timeline import Timeline, read
 
 WORK = Path(os.environ.get("CLIPS_DIR", "/work"))
@@ -123,6 +123,7 @@ def job(match: int, account: int) -> None:
 def finish(match: int) -> None:
     folder, made, _ = load(match)
     parts = [WORK / "output" / f"short-{match}" / f"part-{n}.mp4" for n in range(1, len(made["clips"]) + 1)]
+    look(parts, folder)
     probe = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"]
     lengths = [float(subprocess.check_output([*probe, str(p)])) for p in parts]
     (folder / "captions.ass").write_text(film.captions(made, lengths), encoding="utf-8")
@@ -135,6 +136,18 @@ def finish(match: int) -> None:
         check=True,
     )
     (folder / "short.part.mp4").rename(folder / "short.mp4")
+
+
+def look(parts: list[Path], folder: Path) -> None:
+    """Every frame of every clip against the ones before it, and a big picture of each for a person."""
+    wrong = []
+    for part in parts:
+        pics = inspect.frames(str(part))
+        old, hitches = inspect.faults(pics)
+        inspect.sheet(str(part), inspect.worst(old or hitches, 24, len(pics)), str(folder / f"{part.stem}.png"))
+        wrong += [f"{part.name}: {w}" for w in inspect.verdict(old, hitches, len(pics))]
+    if wrong:
+        sys.exit("The clips are broken, nothing was put together:\n  " + "\n  ".join(wrong))
 
 
 def main() -> None:

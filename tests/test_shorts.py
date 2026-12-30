@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "clips"))
 
-from shorts import check, director, film  # noqa: E402
+from shorts import check, director, film, inspect  # noqa: E402
 from shorts.timeline import Event, Timeline, company, multi_kills, spans  # noqa: E402
 
 
@@ -175,3 +175,54 @@ def test_company_needs_closeness_time_and_peace():
     assert company({"a": still, "b": beside}, [("a", "b")], {both: [9.0]}) == [] or all(
         e < 5.5 or s > 12.5 for s, e, *_ in company({"a": still, "b": beside}, [("a", "b")], {both: [9.0]})
     )
+
+
+def moving(count: int) -> list[bytes]:
+    """A bright bar that walks across the picture."""
+    return [bytes(255 if x // 8 == i else 0 for x in range(400)) for i in range(count)]
+
+
+def test_a_smooth_video_has_no_faults():
+    pics = moving(40)
+    assert inspect.faults(pics) == ([], [])
+    assert inspect.verdict([], [], 40) == []
+
+
+def test_an_old_picture_between_new_ones_is_found():
+    pics = moving(40)
+    pics[20] = pics[14]
+    assert inspect.faults(pics)[0] == [20]
+    assert inspect.verdict([20], [], 40)
+    assert inspect.worst([3, 20, 21, 22], 24, 40) in range(0, 17)
+
+
+def turning(steps: list[int]) -> list[bytes]:
+    """A slope that moves by the given number of pixels from frame to frame."""
+    at, pics = 0, []
+    for step in steps:
+        at += step
+        pics.append(bytes(min(255, max(0, 2 * (x - at) + 100)) for x in range(400)))
+    return pics
+
+
+def test_a_frame_that_stands_still_before_a_jump_is_a_hitch():
+    assert inspect.faults(turning([4] * 20 + [0, 8] + [4] * 18)) == ([], [20])
+
+
+def test_a_player_who_stops_turning_is_not_a_hitch():
+    assert inspect.faults(turning([4] * 20 + [0] + [4] * 19)) == ([], [])
+
+
+def test_a_still_scene_is_not_a_fault():
+    assert inspect.faults([bytes(400)] * 30) == ([], [])
+
+
+def test_broken_clips_are_not_put_together(tmp_path, monkeypatch):
+    from shorts import __main__ as steps
+
+    pics = moving(40)
+    pics[20] = pics[14]
+    monkeypatch.setattr(inspect, "frames", lambda path: pics)
+    monkeypatch.setattr(inspect, "sheet", lambda *a, **k: None)
+    with pytest.raises(SystemExit, match="part-1.mp4: 1 of 40 frames"):
+        steps.look([tmp_path / "part-1.mp4"], tmp_path)

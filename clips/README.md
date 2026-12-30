@@ -14,9 +14,16 @@ replay is played in the real game by [deadlock-renderer](https://github.com/dead
    and a plan that stays wrong is never rendered. An edited `plan.json` is checked again before rendering.
 4. **Film** (`shorts/film.py`, `render.sh`): one clip each at 1080x1920, then captions and the cut.
 
+5. **Look** (`shorts/inspect.py`): every frame is compared with the ones before it. A clip that shows an old
+   picture again or hitches is not put together. `part-<n>.png` shows 24 consecutive frames of each clip.
+
+The renderer is patched for a slow GPU. A game that gets ahead of it presents images it never drew into, and an
+old picture is filmed. `DLR_MAX_FPS` (2 here) gives every frame time to finish, so a minute of video takes over
+half an hour. It also films one frame per replay tick (64/s), played at 60.
+
 `guard.sh` keeps the renderer out of the way: it waits for, and freezes during, any other video encoding
 on the server (Jellyfin). Everything lands in `$CLIPS_DIR/shorts/<match>/`: `timeline.txt`, `plan.json`,
-`short.mp4`. Shorts are silent for now.
+`part-<n>.png`, `short.mp4`. Shorts are silent for now.
 
 ## Setup
 

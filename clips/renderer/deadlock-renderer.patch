@@ -1,5 +1,18 @@
+diff --git a/crates/renderer/src/capture/ffmpeg.rs b/crates/renderer/src/capture/ffmpeg.rs
+index 1eb39d5..5143f0a 100644
+--- a/crates/renderer/src/capture/ffmpeg.rs
++++ b/crates/renderer/src/capture/ffmpeg.rs
+@@ -108,7 +108,7 @@ pub fn spawn(spec: &EncodeSpec<'_>, sc: Swapchain, fifo: &Path) -> Result<Child,
+     let preset = spec.preset.unwrap_or_else(|| spec.encoder.default_preset());
+     let mut cmd = ffmpeg();
+     cmd.args(["-f", "rawvideo", "-pix_fmt", pix_fmt, "-video_size", &format!("{}x{}", sc.width, sc.height)])
+-        .args(["-framerate", &spec.fps.to_string(), "-i"])
++        .args(["-framerate", &crate::PLAYBACK_FPS.to_string(), "-i"])
+         .arg(fifo)
+         .args(["-c:v", encoder, "-pix_fmt", "yuv420p", "-preset", preset]);
+     match spec.encoder {
 diff --git a/crates/renderer/src/game/session.rs b/crates/renderer/src/game/session.rs
-index 256247f..a58a399 100644
+index 256247f..8f360e1 100644
 --- a/crates/renderer/src/game/session.rs
 +++ b/crates/renderer/src/game/session.rs
 @@ -267,6 +267,11 @@ impl GameSession {
@@ -14,6 +27,27 @@ index 256247f..a58a399 100644
          self.loaded_demo = Some(demo.to_path_buf());
          Ok(())
      }
+@@ -309,6 +314,12 @@ impl GameSession {
+         }
+         // every rendered frame advances exactly 1/fps of demo time
+         v.send(&format!("host_framerate {fps}")).await?;
++        // A game that gets ahead of a slow GPU presents images it never drew into, which still show
++        // an older frame. With DLR_MAX_FPS below what the GPU manages in the heaviest scene, every
++        // frame is finished before the next one starts; the video's own frame rate stays the same.
++        if let Some(max) = std::env::var("DLR_MAX_FPS").ok().and_then(|s| s.parse::<f32>().ok()).filter(|m| *m > 0.0) {
++            v.send(&format!("fps_max {max}")).await?;
++        }
+         v.sync(SYNC_TIMEOUT).await?;
+         tokio::time::sleep(CAMERA_SETTLE).await;
+         Ok(())
+@@ -317,6 +328,7 @@ impl GameSession {
+     /// Leaves the game paused at normal speed after a capture.
+     pub async fn finish_shot(&self) -> Result<(), GameError> {
+         self.vcon.send("demo_pause").await?;
++        self.vcon.send("fps_max 0").await?; // loading and seeking at full speed
+         Ok(self.vcon.send("host_framerate 0").await?)
+     }
+ }
 diff --git a/crates/renderer/src/game/video.rs b/crates/renderer/src/game/video.rs
 index bae2fd3..5cad0a6 100644
 --- a/crates/renderer/src/game/video.rs
@@ -28,3 +62,37 @@ index bae2fd3..5cad0a6 100644
              ("setting.gpu_level", self.gpu_level.to_string()),
              ("setting.defaultres", width.to_string()),
              ("setting.defaultresheight", height.to_string()),
+diff --git a/crates/renderer/src/lib.rs b/crates/renderer/src/lib.rs
+index 3b73a04..216da6e 100644
+--- a/crates/renderer/src/lib.rs
++++ b/crates/renderer/src/lib.rs
+@@ -56,7 +56,14 @@ pub use self::spec::VideoSpec;
+ 
+ /// Frame rate of every video. Audio sync is validated at exactly this rate (the game's sound
+ /// pipeline timing differs at other rates).
+-pub const FPS: u32 = 60;
++///
++/// One frame per demo tick: a player's own view only moves from tick to tick, so at 60 fps four
++/// frames a second would show two ticks at once, a visible hitch.
++pub const FPS: u32 = 64;
++
++/// What the finished video plays at. Phones and video sites play 60; converting 64 to it would
++/// drop frames again, so the frames are kept and play 6 % slower.
++pub const PLAYBACK_FPS: u32 = 60;
+ 
+ /// Deadlock's Steam app id.
+ pub const DEADLOCK_APP_ID: &str = "1422450";
+diff --git a/crates/renderer/src/render.rs b/crates/renderer/src/render.rs
+index f540614..98f791d 100644
+--- a/crates/renderer/src/render.rs
++++ b/crates/renderer/src/render.rs
+@@ -119,6 +119,9 @@ impl Renderer {
+     async fn execute(&mut self, p: &Prepared<'_>, name: &str) -> Result<Rendered, RenderError> {
+         let segments = &p.plan.segments;
+         let fps = crate::FPS;
++        if p.video.audio && fps != crate::PLAYBACK_FPS {
++            tracing::warn!("{name}: the sound will not match the picture, which plays slower than it was filmed");
++        }
+         // a single silent segment is encoded straight into the output; everything else is joined
+         let direct = segments.len() == 1 && !p.video.audio;
+         let audio_path = hidden_sibling(&p.output, "audio.f32");
