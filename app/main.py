@@ -15,7 +15,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import charts, queries, scoring, theorycraft
+from . import charts, clips, queries, scoring, theorycraft
 from .api import DeadlockApi
 from .config import Settings
 from .db import connect, init, transaction
@@ -266,6 +266,8 @@ def create_app(
         return resp
 
     theorycraft.register(app, render, db, scheduler.api, HERE / "static", fetcher)
+
+    clips.register(app, render, settings.clips_path)
 
     @app.get("/healthz")
     def healthz():

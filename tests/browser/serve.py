@@ -13,10 +13,16 @@ from app import db, jobs
 from app.config import Settings
 from app.main import create_app
 from tests.test_theorycraft import GameApi
+from tests.test_web import make_clip
 
 
 def main(port: int) -> None:
-    settings = Settings(database_path=str(Path(tempfile.mkdtemp()) / "browser.sqlite3"), run_scheduler=False)
+    folder = Path(tempfile.mkdtemp())
+    for name in ("first", "second"):
+        make_clip(folder / "clips", name, title=f"The {name} clip")
+    settings = Settings(
+        database_path=str(folder / "browser.sqlite3"), clips_path=str(folder / "clips"), run_scheduler=False
+    )
     api = GameApi()
     app = create_app(settings, api=api)
     conn = db.connect(settings.database_path)

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Clips · Deadlock Analytics{% endblock %}
+{% block content %}
+<h1>Clips</h1>
+{% if clips %}
+<div class="clips">
+  {% for c in clips %}
+  <article class="clip" id="{{ c.name }}">
+    <video controls playsinline preload="none" src="/clips/{{ c.name }}/{{ c.versions[0].file }}"{% if c.poster %} poster="/clips/{{ c.name }}/poster.jpg"{% endif %}></video>
+    <h2>{{ c.title }}</h2>
+    <p class="muted small"><time datetime="{{ c.made_at|iso }}" data-local>{{ c.made_at|day }}</time>{% if c.match_id %} · <a href="/matches/{{ c.match_id }}">Match {{ c.match_id }}</a>{% endif %}</p>
+    <ul class="clip-versions">
+      {% for v in c.versions %}
+      <li>
+        <button type="button" data-play="/clips/{{ c.name }}/{{ v.file }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ v.label }}</button>
+        <a href="/clips/{{ c.name }}/{{ v.file }}?download=1" download>Download, {{ (v.size / 1e6)|round|int }} MB</a>
+      </li>
+      {% endfor %}
+    </ul>
+  </article>
+  {% endfor %}
+</div>
+{% else %}<p class="empty">No clips yet.</p>{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+  // Another version goes on where the last one was.
+  document.addEventListener("click", (e) => {
+    const button = e.target.closest("[data-play]");
+    if (!button) return;
+    const clip = button.closest(".clip");
+    const video = clip.querySelector("video");
+    for (const b of clip.querySelectorAll("[data-play]")) b.setAttribute("aria-pressed", String(b === button));
+    if (video.getAttribute("src") !== button.dataset.play) {
+      const at = video.currentTime;
+      video.src = button.dataset.play;
+      if (at) video.addEventListener("loadedmetadata", () => { video.currentTime = at; }, { once: true });
+    }
+    video.play().catch(() => {});
+  });
+  // One at a time.
+  document.addEventListener("play", (e) => {
+    for (const v of document.querySelectorAll(".clip video")) if (v !== e.target) v.pause();
+  }, true);
+</script>
+{% endblock %}
