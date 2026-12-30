@@ -81,6 +81,9 @@ screen"; the last game data stays available offline). Styled after the game's ow
   "Imbue Target" (the ability the shop suggests and Quickbuy picks), the ability point order,
   souls per category with investment bonuses, and summed stats. Any in-game build opens in it
   unchanged.
+  The ability order is drawn as in the game, but its steps can be moved without starting over:
+  drag one (on a touch screen hold it first) or tap it for buttons. It stops where its own
+  ability's unlock or upgrades would get out of order.
   Builds are saved per player ("Who are you?" in the menu). On phones it has Build / Shop /
   Abilities / Stats tabs.
 - "Export" in the editor: the build as text (Markdown) to copy, share or download, for pasting

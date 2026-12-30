@@ -43,10 +43,11 @@
       </div>
       <div class="ed-pane" data-pane="abilities">
         <div class="ed-box">
-          <h2>Ability order</h2>
-          <p class="muted small" style="margin-top:0">Tap an ability to add its next step: first the unlock, then upgrades for 1, 2 and 5 ability points.</p>
+          <h2>Ability order <span class="muted small" id="ed-order-count"></span></h2>
+          <p class="muted small" style="margin-top:0">Tap an ability to add its next step at the end: first the unlock, then upgrades for 1, 2 and 5 ability points.</p>
           <div class="ed-abilities" id="ed-abilities"></div>
-          <div class="ab-order" id="ed-order"></div>
+          <div class="sk-board" id="ed-order"></div>
+          <div class="sk-bar" id="ed-step" aria-live="polite"></div>
         </div>
       </div>
     </div>
@@ -80,4 +81,4 @@
 </div>
 {% endif %}
 {% endblock %}
-{% block scripts %}<script src="{{ asset('planner.js') }}"></script><script src="{{ asset('export.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ asset('reorder.js') }}"></script><script src="{{ asset('planner.js') }}"></script><script src="{{ asset('export.js') }}"></script>{% endblock %}

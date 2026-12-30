@@ -285,7 +285,6 @@ input[type=search], input[type=text] { background: var(--panel); border-color: v
 .ab-step .n { font: 700 .72rem/1 "Barlow Condensed", sans-serif; color: var(--text); margin-bottom: 2px; }
 .ab-step.unlock { border-color: var(--gold); }
 .ab-step b { color: var(--gold); }
-.ab-step button { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 0; background: var(--neg); color: #fff; font-size: .7rem; line-height: 1; cursor: pointer; }
 
 /* ---- Build editor ---- */
 .editor { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 440px); gap: 16px; align-items: start; }
@@ -316,6 +315,39 @@ input[type=search], input[type=text] { background: var(--panel); border-color: v
 .ed-ab:disabled { opacity: .45; cursor: default; }
 .ed-ab-info { min-height: 32px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--gold); font: inherit; font-size: .8rem; cursor: pointer; }
 .ed-ab .unl { font-size: .65rem; color: var(--muted); }
+/* The ability order, as the game's citadel_ui_ability_order panel: rows are abilities, columns steps. */
+.sk-board { container-type: inline-size; display: flex; flex-wrap: wrap; row-gap: 10px; }
+.sk-band { display: grid; grid-template-columns: 28px repeat(8, minmax(0, 1fr)); flex: 0 0 100%; min-width: 0; }
+.sk-icons { padding-top: 18px; }
+.sk-icons img { display: block; width: 28px; height: 30px; padding: 3px; object-fit: contain; background: #222; }
+.sk-step { display: grid; grid-template-rows: 18px repeat(4, 30px); min-width: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--text); cursor: grab;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.sk-step:disabled { opacity: 1; cursor: default; }
+.sk-step > * { pointer-events: none; }
+.sk-step .n { font: 700 .75rem/18px "Barlow Condensed", sans-serif; color: var(--muted); }
+.sk-step .cell { display: grid; place-items: center; background: var(--panel-2); }
+.sk-step .cell:nth-child(odd) { background: color-mix(in srgb, var(--panel-2) 55%, var(--line)); }
+.sk-step i { display: grid; place-items: center; width: calc(100% - 4px); max-width: 34px; height: 24px; border-radius: 5px; background: var(--gold); color: #17150f; font: 800 .95rem/1 "Barlow Condensed", sans-serif; }
+[data-theme="light"] .sk-step i { color: #fff; }
+.sk-step i.unlock { background: var(--spirit); }
+.sk-step i.unlock::before { content: ""; width: 9px; height: 9px; border-radius: 2px; background: #fff; transform: rotate(45deg); }
+.sk-step.on { box-shadow: 0 0 0 2px var(--gold); position: relative; z-index: 1; }
+.sk-step.on .n { color: var(--gold); }
+.sk-board.dragging, .sk-board.dragging .sk-step { cursor: grabbing; }
+.sk-board.dragging .off { opacity: .35; }
+.sk-bar { min-height: 84px; margin-top: 10px; }
+.sk-bar p { margin: 0 0 6px; }
+.sk-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.sk-actions .btn { justify-content: center; min-height: 44px; padding: 4px 2px; white-space: nowrap; }
+@media (max-width: 420px) {
+  .sk-actions { gap: 6px; }
+  .sk-actions .btn { font-size: .88rem; letter-spacing: 0; }
+}
+@container (min-width: 540px) {
+  .sk-band { flex: 1 1 0; }
+  .sk-band + .sk-band { grid-template-columns: repeat(8, minmax(0, 1fr)); flex-grow: .95; }
+  .sk-band + .sk-band .sk-icons { display: none; }
+}
 .ed-box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
 .ed-box h2 { margin: 0 0 8px; font-size: 1.05rem; }
 .ed-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
