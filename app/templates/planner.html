@@ -8,12 +8,14 @@
 </div>
 {% if source %}<p class="muted small">Copied from <a href="/builds/{{ source.hero_id }}/{{ source.hero_build_id }}">{{ source.name }}</a>. Save it to keep your changes.</p>{% endif %}
 <script id="editor-state" type="application/json">{{ state|tojson }}</script>
+<script id="editor-tags" type="application/json">{{ build_tags|tojson }}</script>
 
 <div id="editor" data-own-clicks>
   <nav class="ed-tabs" role="tablist">
     <button type="button" data-tab="build" class="on">Build <span class="count" id="ed-count"></span></button>
     <button type="button" data-tab="shop">Shop</button>
     <button type="button" data-tab="abilities">Abilities</button>
+    <button type="button" data-tab="layout">Layout</button>
     <button type="button" data-tab="stats">Stats</button>
   </nav>
   <div class="editor">
@@ -22,8 +24,9 @@
         <div class="ed-head">
           <button type="button" class="ed-hero" id="ed-hero"><span>Pick a hero</span></button>
           <div class="ed-fields">
-            <input type="text" name="name" id="ed-name" maxlength="64" placeholder="Build name">
-            <textarea id="ed-desc" rows="2" maxlength="2000" placeholder="Build description: how to play it, what to watch for"></textarea>
+            <input type="text" name="name" id="ed-name" maxlength="50" placeholder="Build name">
+            <textarea id="ed-desc" rows="2" maxlength="512" placeholder="Build description: how to play it, what to watch for"></textarea>
+            <div class="tags" id="ed-tags"></div>
           </div>
         </div>
         <div id="ed-cats"></div>
@@ -48,6 +51,13 @@
           <div class="ed-abilities" id="ed-abilities"></div>
           <div class="sk-board" id="ed-order"></div>
           <div class="sk-bar" id="ed-step" aria-live="polite"></div>
+        </div>
+      </div>
+      <div class="ed-pane" data-pane="layout">
+        <div class="ed-box">
+          <h2>Layout in the game</h2>
+          <p class="muted small" style="margin-top:0">How the build will look in the game's shop. It is arranged for you until you change a box's width.</p>
+          <div id="ed-layout"></div>
         </div>
       </div>
     </div>
@@ -81,4 +91,4 @@
 </div>
 {% endif %}
 {% endblock %}
-{% block scripts %}<script src="{{ asset('reorder.js') }}"></script><script src="{{ asset('planner.js') }}"></script><script src="{{ asset('export.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ asset('reorder.js') }}"></script><script src="{{ asset('build-layout.js') }}"></script><script src="{{ asset('layout-editor.js') }}"></script><script src="{{ asset('planner.js') }}"></script><script src="{{ asset('export.js') }}"></script>{% endblock %}

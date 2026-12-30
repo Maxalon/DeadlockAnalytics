@@ -42,6 +42,13 @@ class GameApi(FakeApi):
     def asset_heroes(self):
         return self.game["heroes"]
 
+    def build_tags(self):
+        self._maybe_fail()
+        return [
+            {"id": 47026193, "label": "Weapon", "icon": "https://assets-bucket.deadlock-api.com/weapon.svg"},
+            {"id": 36498494, "label": "Spirit", "icon": "https://assets-bucket.deadlock-api.com/spirit.svg"},
+        ]
+
     def generic_data(self):
         return self.game["generic"]
 
@@ -198,8 +205,16 @@ def test_editor_offers_the_export(tmp_path):
     page = c.get("/planner").text
     assert 'id="ed-export"' in page
     # Loaded after the editor itself, whose state it reads; the sheet before the UI that opens it.
-    scripts = re.findall(r'<script src="(/static/(\w+)\.js\?v=\w+)">', page)
-    assert [name for _, name in scripts] == ["sheet", "ui", "reorder", "planner", "export"]
+    scripts = re.findall(r'<script src="(/static/([\w-]+)\.js\?v=\w+)">', page)
+    assert [name for _, name in scripts] == [
+        "sheet",
+        "ui",
+        "reorder",
+        "build-layout",
+        "layout-editor",
+        "planner",
+        "export",
+    ]
     js = c.get(scripts[-1][0])
     assert js.status_code == 200 and "DL.editor" in js.text
 
@@ -314,9 +329,10 @@ def test_publish_to_game(tmp_path):
     first = bot.published[0]
     assert first["hero_id"] == HAZE and first["name"] == "Pub" and "hero_build_id" not in first
     assert first["details"]["mod_categories"][0]["mods"] == [{"ability_id": TOXIC}]
-    # Each category gets the game's full-row width and no height: without a width the game
-    # draws a category one item wide and cuts the rest off.
-    assert all(cat["width"] == 1030 and "height" not in cat for cat in first["details"]["mod_categories"])
+    # Every category goes out with a width, also from a build saved without a layout: without one
+    # the game draws it one item wide and cuts the rest off. No height: as tall as its items.
+    assert all(cat["width"] == 100 and "height" not in cat for cat in first["details"]["mod_categories"])
+    assert first["tags"] == []
     c.post(f"/api/builds/{build_id}/publish")  # again: updates the same in-game build
     assert bot.published[1]["hero_build_id"] == 900 and bot.published[1]["version"] == 1
     assert editor_state(c.get(f"/planner/{build_id}").text)["game_build_id"] == 900
@@ -325,6 +341,39 @@ def test_publish_to_game(tmp_path):
     bid = refusing.post("/api/builds", json={"hero_id": HAZE, "name": "x", "details": details([])}).json()["id"]
     r = refusing.post(f"/api/builds/{bid}/publish")
     assert r.status_code == 429 and "used up" in r.json()["detail"]
+
+
+def test_layout_and_tags_reach_the_game(tmp_path):
+    bot = PublishingFetcher()
+    c, _ = make_client(tmp_path, fetcher=bot)
+    cats = [
+        {"name": "a", "width": 340, "mods": [{"ability_id": TOXIC}]},
+        {"name": "b", "width": 176.5, "height": 163, "optional": True, "mods": []},
+        {"name": "c", "width": "wide", "height": -4, "mods": [{"ability_id": TOXIC}, {"ability_id": FORTITUDE}]},
+    ]
+    body = {"hero_id": HAZE, "name": "L" * 80, "tags": [47026193, 47026193, "x", TOXIC, 5, 6]}
+    body["details"] = {"auto_layout": True, "mod_categories": cats}
+    bid = c.post("/api/builds", json=body).json()["id"]
+    state = editor_state(c.get(f"/planner/{bid}").text)
+    assert state["tags"] == [47026193, TOXIC, 5] and state["details"]["auto_layout"] is True
+    c.post(f"/api/builds/{bid}/publish")
+    sent = bot.published[0]
+    assert sent["tags"] == [47026193, TOXIC, 5] and len(sent["name"]) == 50
+    assert "auto_layout" not in sent["details"]  # ours, not the game's
+    sizes = [(cat["width"], cat.get("height")) for cat in sent["details"]["mod_categories"]]
+    assert sizes == [(340, None), (176.5, 163), (176, None)]
+
+
+def test_build_page_names_tags(tmp_path):
+    api = GameApi()
+    api.builds_list = copy.deepcopy(BUILDS)
+    hb = api.builds_list[0]["hero_build"]
+    hb["tags"] = [36498494, TOXIC, 0]
+    hb["details"]["mod_categories"][0].update(name="#Citadel_HeroBuilds_EarlyGame", optional=True)
+    c, _ = make_client(tmp_path, api=api)
+    page = c.get(f"/builds/{hb['hero_id']}/{hb['hero_build_id']}").text
+    assert re.findall(r'class="tag">.*?<span>(.*?)</span>', page) == ["Spirit", "Toxic Bullets"]
+    assert "<h3>Early Game</h3>" in page and 'class="cat optional"' in page
 
 
 def test_publishing_needs_the_bot(tmp_path):
@@ -389,14 +438,14 @@ def test_builds_format():
     clean = builds.clean_details(
         {
             "mod_categories": [
-                {"name": "x" * 100, "mods": [{"ability_id": 5, "annotation": " hi ", "sell_priority": 500}]}
+                {"name": "x" * 300, "mods": [{"ability_id": 5, "annotation": " hi ", "sell_priority": 500}]}
             ]
         },
         {5},
         set(),
     )
     cat = clean["mod_categories"][0]
-    assert len(cat["name"]) == builds.MAX_NAME and cat["mods"] == [{"ability_id": 5, "annotation": "hi"}]
+    assert len(cat["name"]) == builds.MAX_CATEGORY_NAME and cat["mods"] == [{"ability_id": 5, "annotation": "hi"}]
 
 
 def test_tooltips_and_released_heroes():

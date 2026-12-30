@@ -104,6 +104,10 @@ class DeadlockApi:
     def build(self, hero_id: int, build_id: int) -> dict:
         return self._get(f"/v1/builds/{hero_id}/{build_id}", {}, attempts=1).json()
 
+    def build_tags(self) -> list[dict]:
+        """The tags the game offers for builds: id, label, icon."""
+        return self._get("/v1/assets/build-tags", {}, attempts=1).json()
+
     def builds_by_author(self, account_id: int) -> list[dict]:
         """All builds of a player, asked from Valve live (20 req/min per IP: only on request)."""
         return self._get(f"/v1/builds/by-author/{account_id}", {}, attempts=1).json()

@@ -51,11 +51,12 @@
     const description = $("ed-desc").value.trim();
     const out = [`# ${name}`, ""];
     out.push(`A Deadlock build for ${h ? h.name : "a hero that isn't picked yet"}, game version ${DL.data.version}.${state.gameBuildId ? ` In-game build ID ${state.gameBuildId}.` : ""}`, "");
+    if (state.tags.length) out.push(`Tags: ${state.tags.map((id) => oneLine(DL.editor.tagOf(id).name)).join(", ")}`, "");
     if (description) out.push(description, "");
     out.push("## Items", "", "By category, in buy order. Core categories are added to the game's quick-buy; optional ones are not.", "");
     let n = 0;
     for (const c of state.cats) {
-      out.push(`### ${oneLine(c.name) || "Items"} (${c.optional ? "optional" : "core"})`, "");
+      out.push(`### ${oneLine(DL.editor.catName(c))} (${c.optional ? "optional" : "core"})`, "");
       if (c.description.trim()) out.push(c.description.trim(), "");
       if (!c.mods.length) out.push("No items.");
       for (const m of c.mods) out.push(...item(m, ++n));

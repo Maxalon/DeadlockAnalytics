@@ -404,7 +404,7 @@ test('publishing a hero build: the game message, authored by the bot, new then u
     mod_categories: [{ name: 'Early', description: 'lane', optional: true, width: 1030, mods: [{ ability_id: 1548066885, annotation: 'first', sell_priority: 5 }] }],
     ability_order: { currency_changes: [{ ability_id: 9, currency_type: 2, delta: -1 }, { ability_id: 9, currency_type: 1, delta: -1 }] },
   };
-  assert.deepStrictEqual(await gc.publishBuild({ hero_id: 13, name: 'Test', description: 'd', details }), { hero_build_id: 777, version: 1 });
+  assert.deepStrictEqual(await gc.publishBuild({ hero_id: 13, name: 'Test', description: 'd', details, tags: [47026193, 0, 0] }), { hero_build_id: 777, version: 1 });
   const b = seen[0];
   assert.strictEqual(b.hero_build_id, 0);
   assert.strictEqual(b.author_account_id, client.steamID.accountid);
@@ -412,6 +412,7 @@ test('publishing a hero build: the game message, authored by the bot, new then u
   assert.strictEqual(b.details.mod_categories[0].mods[0].annotation, 'first');
   assert.strictEqual(b.details.mod_categories[0].width, 1030); // without it the game draws the category one item wide
   assert.strictEqual(b.details.mod_categories[0].optional, true);
+  assert.deepStrictEqual(b.tags, [47026193, 0, 0]);
   assert.deepStrictEqual(b.details.ability_order.currency_changes.map((c) => c.delta), [-1, -1]);
   assert.deepStrictEqual(await gc.publishBuild({ hero_id: 13, hero_build_id: 777, version: 1, name: 'Test', details }), { hero_build_id: 777, version: 2 });
   await assert.rejects(gc.publishBuild({ hero_id: 13, name: 'Test', details }), { code: 'quota' });

@@ -169,6 +169,27 @@ def register(app: FastAPI, render: Callable, db: Callable, api: DeadlockApi, sta
             return json.loads(row["details"])
         return builds.from_item_list(json.loads(row["items"] or "[]"))
 
+    def build_tags() -> list[dict]:
+        """The game's build tags; empty while deadlock-api doesn't answer (a build keeps its own)."""
+        try:
+            tags = cache.get("build_tags", api.build_tags)
+        except httpx.HTTPError as exc:
+            log.warning("build tags failed: %s", exc)
+            return []
+        return [
+            {"id": t["id"], "name": t.get("label") or "", "icon": t.get("icon") or ""}
+            for t in tags
+            if isinstance(t.get("id"), int)
+        ]
+
+    def named_tags(ids: list[int], data: dict | None) -> list[dict]:
+        """A build's tags with name and icon; those nobody knows any more are left out."""
+        known = {t["id"]: t for t in build_tags()} if ids else {}
+        if data:
+            things = [*data["items"], *(a for h in data["heroes"] for a in h["abilities"])]
+            known |= {t["id"]: {"id": t["id"], "name": t["name"], "icon": t["image"]} for t in things}
+        return [known[i] for i in ids if i in known]
+
     def editor(request: Request, state: dict, saved: dict | None = None, source=None):
         data = data_or_none()
         if data and state.get("hero") not in data["heroes_by_id"]:
@@ -177,6 +198,7 @@ def register(app: FastAPI, render: Callable, db: Callable, api: DeadlockApi, sta
             request,
             "planner.html",
             state=state,
+            build_tags=build_tags(),
             saved=saved,
             saved_builds=saved_list(me_id(request)),
             source=source,
@@ -205,6 +227,7 @@ def register(app: FastAPI, render: Callable, db: Callable, api: DeadlockApi, sta
                 "name": hb.get("name") or "",
                 "description": hb.get("description") or "",
                 "details": builds.details_of(b),
+                "tags": builds.clean_tags(hb.get("tags")),
             }
             source = hb
         return editor(request, state, source=source)
@@ -220,6 +243,7 @@ def register(app: FastAPI, render: Callable, db: Callable, api: DeadlockApi, sta
             "name": row["name"],
             "description": row["description"] or row["notes"] or "",
             "details": saved_details(row),
+            "tags": json.loads(row["tags"] or "[]"),
             "game_build_id": row["game_build_id"],
         }
         return editor(request, state, saved=dict(row))
@@ -253,18 +277,20 @@ def register(app: FastAPI, render: Callable, db: Callable, api: DeadlockApi, sta
         now = int(time.time())
         build_id = payload.get("id") if isinstance(payload.get("id"), int) else None
         items_json = json.dumps(builds.all_item_ids(details))
+        tags_json = json.dumps(builds.clean_tags(payload.get("tags")))
         with transaction(db()) as conn:
             exists = build_id and conn.execute("SELECT 1 FROM saved_builds WHERE id = ?", (build_id,)).fetchone()
             if exists and not payload.get("as_new"):
                 conn.execute(
                     """UPDATE saved_builds SET hero_id = ?, name = ?, description = ?, details = ?, items = ?,
-                       client_version = ?, updated_at = ? WHERE id = ?""",
+                       tags = ?, client_version = ?, updated_at = ? WHERE id = ?""",
                     (
                         hero_id,
                         name,
                         description,
                         json.dumps(details),
                         items_json,
+                        tags_json,
                         data["client_version"],
                         now,
                         build_id,
@@ -272,8 +298,8 @@ def register(app: FastAPI, render: Callable, db: Callable, api: DeadlockApi, sta
                 )
             else:
                 build_id = conn.execute(
-                    """INSERT INTO saved_builds (account_id, hero_id, name, description, details, items, client_version,
-                       created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    """INSERT INTO saved_builds (account_id, hero_id, name, description, details, items, tags,
+                       client_version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         me_id(request),
                         hero_id,
@@ -281,6 +307,7 @@ def register(app: FastAPI, render: Callable, db: Callable, api: DeadlockApi, sta
                         description,
                         json.dumps(details),
                         items_json,
+                        tags_json,
                         data["client_version"],
                         now,
                         now,
@@ -302,6 +329,7 @@ def register(app: FastAPI, render: Callable, db: Callable, api: DeadlockApi, sta
             "name": row["name"],
             "description": row["description"] or "",
             "details": builds.for_game(saved_details(row)),
+            "tags": json.loads(row["tags"] or "[]"),
         }
         if row["game_build_id"]:
             body["hero_build_id"] = row["game_build_id"]
@@ -414,6 +442,7 @@ def register(app: FastAPI, render: Callable, db: Callable, api: DeadlockApi, sta
             by_id=data["items_by_id"] if data else {},
             abilities={a["id"]: a for a in hero["abilities"]} if hero else {},
             accounts=accounts_by_id(),
+            tags=named_tags(builds.clean_tags((b.get("hero_build") or {}).get("tags")), data),
         )
 
     # ---- a tracked player's own builds ---------------------------------------------------------

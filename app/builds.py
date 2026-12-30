@@ -2,6 +2,7 @@
 the build editor and publishing through the bot.
 
     details = {
+      "auto_layout": bool,  # ours, not the game's: the widths are the editor's automatic ones
       "mod_categories": [{"name", "description", "optional", "width", "height",
                           "mods": [{"ability_id", "annotation", "sell_priority",
                                     "imbue_target_ability_id", ...}]}],
@@ -15,22 +16,36 @@ In the ability order, currency_type 2 is an ability unlock and 1 is ability poin
 shop suggests imbuing, and the one Quickbuy picks by itself.
 
 `width` and `height` are the size of a category's box in the game's shop, in the game's layout
-pixels; the game's own editor writes them when a category is dragged to a size. A category
+pixels. The build editor sets them (app/static/build-layout.js has the numbers). A category
 without a width shrinks to a single item with the rest cut off, so every build sent to the game
-needs one (`for_game`).
+needs one (`for_game`); without a height the box is as tall as its content.
 """
 
 UNLOCK, POINTS = 2, 1
 TIER_COST = (1, 2, 5)  # ability points for T1, T2, T3
 MAX_CATEGORIES = 20
 MAX_MODS = 60
-MAX_NAME = 64
-MAX_DESCRIPTION = 2000
+# The game's own limits (maxchars in citadel_hud_hero_builds.xml; the longest categories in use).
+MAX_NAME = 50
+MAX_DESCRIPTION = 512
+MAX_CATEGORY_NAME = 256
+MAX_CATEGORY_DESCRIPTION = 1024
+MAX_TAGS = 3
 MAX_NOTE = 200
+# The game stores its own default category names as text keys.
+GAME_TITLES = {
+    f"#Citadel_HeroBuilds_{key}": title
+    for key, title in {
+        "EarlyGame": "Early Game",
+        "MidGame": "Mid Game",
+        "LateGame": "Late Game",
+        "Early": "Early",
+        "Mid": "Mid",
+        "Late": "Late",
+        "Lane": "Lane",
+    }.items()
+}
 DEFAULT_CATEGORIES = ("Early game", "Mid game", "Late game", "Situational")
-# What the game's editor gives a new category: the whole width of the build panel, and no height,
-# which makes the box as tall as its items need.
-GAME_CATEGORY_WIDTH = 1030.0
 
 
 def details_of(build: dict) -> dict:
@@ -42,7 +57,7 @@ def details_of(build: dict) -> dict:
 def categories(details: dict) -> list[dict]:
     return [
         {
-            "name": c.get("name") or "",
+            "name": GAME_TITLES.get(c.get("name"), c.get("name") or ""),
             "description": c.get("description") or "",
             "optional": bool(c.get("optional")),
             "mods": [
@@ -104,6 +119,20 @@ def _int(value, lo: int, hi: int) -> int | None:
     return v if lo <= v <= hi else None
 
 
+def _size(value) -> float | None:
+    """A box's width or height; anything a box can't be is left out."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    return v if 20 <= v <= 4000 else None
+
+
+def compact_width(items: int) -> float:
+    """The width the game's "Compact" gives a category: its items side by side, at most a row."""
+    return float(max(100, 12 + 82 * min(items, 12)))
+
+
 def imbue_targets(items: list[dict], abilities: list[dict]) -> dict[int, set[int]]:
     """For each imbue item, the hero abilities it may be suggested for."""
     every = {a["id"] for a in abilities}
@@ -137,24 +166,34 @@ def clean_details(
             mods.append(mod)
         cats.append(
             {
-                "name": str(c.get("name") or "").strip()[:MAX_NAME] or "Items",
-                "description": str(c.get("description") or "").strip()[:MAX_DESCRIPTION],
+                "name": str(c.get("name") or "").strip()[:MAX_CATEGORY_NAME] or "Items",
+                "description": str(c.get("description") or "").strip()[:MAX_CATEGORY_DESCRIPTION],
                 "optional": bool(c.get("optional")),
                 "mods": mods,
             }
+            | {k: size for k in ("width", "height") if (size := _size(c.get(k)))}
         )
     changes = valid_ability_order((details.get("ability_order") or {}).get("currency_changes") or [], ability_ids)
-    return {"mod_categories": cats, "ability_order": {"currency_changes": changes}}
+    out = {"mod_categories": cats, "ability_order": {"currency_changes": changes}}
+    if details.get("auto_layout"):
+        out["auto_layout"] = True
+    return out
+
+
+def clean_tags(tags) -> list[int]:
+    """A build's tags: up to three ids of the game's build tags, items or abilities."""
+    ids = [_int(t, 1, 2**32 - 1) for t in (tags if isinstance(tags, list) else [])]
+    return list(dict.fromkeys(i for i in ids if i))[:MAX_TAGS]
 
 
 def for_game(details: dict) -> dict:
-    """The details as they go to the game: each category a row across the whole build panel, as
-    tall as its items, which is how the editor here shows them."""
+    """The details as they go to the game: only the game's fields, and a width for every category
+    (builds saved before the editor had a layout have none)."""
     cats = [
-        {k: v for k, v in c.items() if k != "height"} | {"width": GAME_CATEGORY_WIDTH}
+        {**c, "width": c.get("width") or compact_width(len(c.get("mods") or []))}
         for c in details.get("mod_categories") or []
     ]
-    return {**details, "mod_categories": cats}
+    return {k: v for k, v in details.items() if k != "auto_layout"} | {"mod_categories": cats}
 
 
 def from_item_list(items: list[int]) -> dict:
