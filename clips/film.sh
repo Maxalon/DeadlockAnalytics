@@ -19,12 +19,13 @@ if [ -z "${KEEP:-}" ]; then
   rm -f "$CLIPS_DIR/renderer$again" "$CLIPS_DIR/renderer${again%.json}.places"
   "$here/render.sh" "$job" || exit 1
 fi
-for round in 1 2 3 4; do
+for round in 1 2 3 4 5 6; do
   look; code=$?
   [ $code = 3 ] || exit $code
-  [ $round = 4 ] && break
-  pace=$(awk "BEGIN{print $pace*0.6}")
+  [ $round = 6 ] && break
+  pace=$(awk "BEGIN{p=$pace*0.6; print (p<0.12 ? 0.12 : p)}")
   echo "filming the bad moments again, at most $pace frames a second"
-  DLR_MAX_FPS=$pace "$here/render.sh" "$again" || exit 1
+  # Pieces the game crashed in are left out by the next look, so there is no second try of all of them.
+  TRIES=1 DLR_MAX_FPS=$pace "$here/render.sh" "$again" || echo "some pieces are missing, they come again"
 done
 echo "still not in order"; exit 1

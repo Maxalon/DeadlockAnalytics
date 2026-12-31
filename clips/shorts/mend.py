@@ -15,6 +15,7 @@ import json
 import os
 import subprocess
 import sys
+from itertools import islice
 from pathlib import Path
 
 from . import inspect
@@ -59,6 +60,29 @@ def piece(video: dict, span: tuple[int, int], n: int, film_fps: int) -> tuple[di
     return again, {"video": output(video), "piece": path, "first": a * per_tick, "span": list(span)}
 
 
+def length(place: dict, film_fps: int) -> int:
+    """How many frames the piece has if the game got through all of it."""
+    per_tick = film_fps // TICKS_PER_S
+    return -(-(place["span"][1] + 1 + PAD) // per_tick) * per_tick - place["first"]
+
+
+def whole_pieces(places: list[dict], film_fps: int) -> list[tuple[dict, list]]:
+    """The pieces that can be used, with their pictures. The game sometimes crashes in the middle of one;
+    its moment stays bad and is filmed again in the next round."""
+    out = []
+    for place in places:
+        path = local(place["piece"])
+        try:
+            pics = inspect.frames(str(path)) if path.exists() else []
+        except subprocess.CalledProcessError:
+            pics = []
+        if len(pics) >= length(place, film_fps):
+            out.append((place, pics))
+        else:
+            path.unlink(missing_ok=True)
+    return out
+
+
 def slip(whole: list, part: list, first: int, span: tuple[int, int]) -> int:
     """By how many frames the piece is off, judged by the good frames around the bad ones."""
 
@@ -86,37 +110,58 @@ def cuts(total: int, pieces: list[tuple[int, tuple[int, int], int]]) -> list[tup
     return out
 
 
+def probe(path: Path) -> dict:
+    keys = "width,height,r_frame_rate"
+    cmd = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", f"stream={keys}", "-of", "json"]
+    return json.loads(subprocess.check_output([*cmd, str(path)]))["streams"][0]
+
+
 def rate(path: Path) -> int:
-    probe = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate"]
-    top, bottom = subprocess.check_output([*probe, "-of", "csv=p=0", str(path)], text=True).strip().split("/")
+    top, bottom = probe(path)["r_frame_rate"].split("/")
     return round(int(top) / int(bottom))
 
 
-def put_in(video: Path, pieces: list[dict]) -> None:
-    """The video with its bad moments replaced; the old one stays until the new one is whole."""
-    paths = [local(p["piece"]) for p in pieces]
+def raw(path: Path, size: int):
+    """The video's pictures one after the other, as they come out of the decoder."""
+    cmd = ["ffmpeg", "-v", "error", "-i", str(path), "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"]
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE) as decoder:
+        try:
+            while len(pic := decoder.stdout.read(size)) == size:
+                yield pic
+        finally:
+            decoder.kill()
+
+
+def put_in(video: Path, pieces: list[tuple[dict, list]]) -> None:
+    """The video with its bad moments replaced; the old one stays until the new one is whole.
+
+    One picture at a time: a 4K video and all its pieces open at once don't fit in memory."""
+    paths = [local(p["piece"]) for p, _ in pieces]
     whole = inspect.frames(str(video))
     places = []
-    for p, path in zip(pieces, paths, strict=True):
+    for p, pics in pieces:
         first, span = p["first"], tuple(p["span"])
-        places.append((first, span, slip(whole, inspect.frames(str(path)), first, span)))
-    parts = cuts(len(whole), places)
-    own = [i for i, part in enumerate(parts) if part[0] == 0]
-    graph = [f"[0:v]split={len(own)}" + "".join(f"[w{i}]" for i in own)] if own else []
-    graph += [
-        f"[{f'w{i}' if n == 0 else f'{n}:v'}]trim=start_frame={a}:end_frame={b},setpts=PTS-STARTPTS[c{i}]"
-        for i, (n, a, b) in enumerate(parts)
-    ]
-    fps = rate(video)
-    graph.append("".join(f"[c{i}]" for i in range(len(parts))) + f"concat=n={len(parts)},setpts=N/({fps}*TB)[v]")
+        places.append((first, span, slip(whole, pics, first, span)))
+    about = probe(video)
+    size = about["width"] * about["height"] * 3 // 2
+    shape = ["-s", f"{about['width']}x{about['height']}", "-r", str(rate(video))]
     new = video.with_suffix(".mended.mp4")
-    subprocess.run(
-        ["ffmpeg", "-v", "error", "-y"]
-        + [arg for path in (video, *paths) for arg in ("-i", str(path))]
-        + ["-filter_complex", ";".join(graph), "-map", "[v]", "-r", str(fps), "-c:v", "libx264", "-crf", "13"]
-        + ["-preset", "fast", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(new)],
-        check=True,
-    )
+    source = ["-f", "rawvideo", "-pix_fmt", "yuv420p", *shape, "-i", "-"]
+    target = ["-c:v", "libx264", "-crf", "13", "-preset", "fast", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+    encoder = subprocess.Popen(["ffmpeg", "-v", "error", "-y", *source, *target, str(new)], stdin=subprocess.PIPE)
+    own, at, written = raw(video, size), 0, 0
+    with encoder:
+        for n, a, b in cuts(len(whole), places):
+            if n:
+                pics = islice(raw(paths[n - 1], size), a, b)
+            else:
+                pics, at = islice(own, a - at, b - at), b
+            for pic in pics:
+                encoder.stdin.write(pic)
+                written += 1
+    own.close()
+    if encoder.returncode or written != len(whole):
+        raise RuntimeError(f"{video.name}: {written} of {len(whole)} frames put together")
     new.rename(video)
     for path in paths:
         path.unlink()
@@ -141,7 +186,7 @@ def main() -> int:
     videos, places = [], []
     for video in job["videos"]:
         path = local(output(video))
-        pieces = [p for p in before if p["video"] == output(video) and local(p["piece"]).exists()]
+        pieces = whole_pieces([p for p in before if p["video"] == output(video)], film_fps)
         if pieces:
             put_in(path, pieces)
         bad, wrong = bad_frames(path)

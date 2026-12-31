@@ -261,7 +261,14 @@ def test_a_broken_video_is_mended(tmp_path, monkeypatch):
     assert mend.main() == 3
     asked = json.loads(again.read_text())["videos"][0]
     first, last = ((int(asked["clip"][k][:-1]) - 50) * 2 for k in ("start", "end"))
+    video("a.again-1.mp4", range(first + 1, last - 9))  # the game crashed in the middle of it
+    assert mend.main() == 3 and not (out / "a.again-1.mp4").exists()
+    assert json.loads(again.read_text())["videos"][0]["clip"] == asked["clip"]
+    (out / "a.again-1.mp4").write_bytes(b"not a video")
+    assert mend.main() == 3
     video("a.again-1.mp4", range(first + 1, last + 1))  # one frame off, as it can happen
     assert mend.main() == 0
     assert len(inspect.frames(str(out / "a.mp4"))) == 60 and mend.rate(out / "a.mp4") == 120
+    old, hitches = inspect.faults(inspect.frames(str(out / "a.mp4")))
+    assert not old and not hitches
     assert not again.exists() and not (out / "a.again-1.mp4").exists()

@@ -1,10 +1,10 @@
 #!/bin/bash
-# Renders one job file (a path under /jobs), out of everybody's way, with one retry.
+# Renders one job file (a path under /jobs), out of everybody's way, with one retry (TRIES=1: without).
 #   render.sh /jobs/test/b-double-kill.yaml
 here=$(cd "$(dirname "$0")" && pwd)
 cd "${CLIPS_DIR:-$HOME/deadlock-clips}/renderer" || exit 1
 C=deadlock-render
-for try in 1 2; do
+for try in $(seq "${TRIES:-2}"); do
   docker rm "$C" >/dev/null 2>&1
   "$here/guard.sh" wait
   docker compose run -d --no-deps -T --name "$C" renderer "$1" >/dev/null 2>&1 || exit 1
