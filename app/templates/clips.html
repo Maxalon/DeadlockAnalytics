@@ -6,7 +6,7 @@
 <div class="clips">
   {% for c in clips %}
   <article class="clip" id="{{ c.name }}">
-    <video controls playsinline preload="none" src="/clips/{{ c.name }}/{{ c.versions[0].file }}"{% if c.poster %} poster="/clips/{{ c.name }}/poster.jpg"{% endif %}></video>
+    <video style="--shape: {{ c.shape[0] }} / {{ c.shape[1] }}" controls playsinline preload="none" src="/clips/{{ c.name }}/{{ c.versions[0].file }}"{% if c.poster %} poster="/clips/{{ c.name }}/poster.jpg"{% endif %}></video>
     <h2>{{ c.title }}</h2>
     <p class="muted small"><time datetime="{{ c.made_at|iso }}" data-local>{{ c.made_at|day }}</time>{% if c.match_id %} · <a href="/matches/{{ c.match_id }}">Match {{ c.match_id }}</a>{% endif %}</p>
     <ul class="clip-versions">

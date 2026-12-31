@@ -2,7 +2,8 @@
 
 One folder per clip, written by `clips/publish` on the server:
 
-    <clips path>/<name>/clip.json    {"title", "made_at", "match_id"?, "versions": [{"file", "label"}]}
+    <clips path>/<name>/clip.json    {"title", "made_at", "match_id"?, "shape"?, "versions": [{"file", "label"}]}
+                                     "shape" is [width, height]; without it the page takes 16:9
     <clips path>/<name>/poster.jpg   the picture shown before it plays
     <clips path>/<name>/<file>       the videos; the first version is the one the page plays
 
@@ -35,11 +36,15 @@ def read(folder: Path) -> dict | None:
         if not versions:
             return None
         match_id = about.get("match_id")
+        width, height = (int(n) for n in about.get("shape") or (16, 9))
+        if width <= 0 or height <= 0:
+            return None
         return {
             "name": folder.name,
             "title": str(about["title"]),
             "made_at": int(about["made_at"]),
             "match_id": None if match_id is None else int(match_id),
+            "shape": [width, height],
             "versions": versions,
             "poster": (folder / "poster.jpg").is_file(),
         }

@@ -28,3 +28,18 @@ test("a tap picks the version, in its own clip only", async (t) => {
   await page.locator(".clip").nth(1).getByRole("button", { name: "4K" }).tap();
   assert.deepEqual(await state(), [["1440p.mp4", "1440p"], ["4k.mp4", "4K"]]);
 });
+
+for (const [name, options] of [["phone", PHONE], ["desktop", DESKTOP]]) {
+  test(`a video fills a box of its own shape: ${name}`, async (t) => {
+    const page = await openPlain(t, "/clips", options);
+    const boxes = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".clip")].map((c) => {
+      const { width, height } = c.querySelector("video").getBoundingClientRect();
+      return [c.id, { width, height, room: c.clientWidth, screen: innerHeight }];
+    })));
+    const near = (a, b) => assert.ok(Math.abs(a - b) < 0.02, `${a} is not ${b}`);
+    near(boxes.first.width / boxes.first.height, 16 / 9);
+    near(boxes.second.width / boxes.second.height, 9 / 16);
+    for (const b of Object.values(boxes)) assert.ok(b.height <= 0.8 * b.screen + 1 && b.width <= b.room + 1);
+    if (name === "phone") assert.ok(boxes.second.width > 0.85 * boxes.second.room);
+  });
+}

@@ -400,6 +400,15 @@ def test_clips_are_listed_newest_first_and_half_copied_ones_are_not(tmp_path):
     assert "Copying" not in page and "/matches/7" in page
 
 
+def test_a_clip_has_the_shape_of_its_video(tmp_path):
+    c, _ = client(tmp_path, clips_path=str(tmp_path / "clips"))
+    make_clip(tmp_path / "clips", "tall", shape=[1080, 1920])
+    make_clip(tmp_path / "clips", "unknown")
+    make_clip(tmp_path / "clips", "broken", title="Broken", shape=[0, 0])
+    page = c.get("/clips").text
+    assert "--shape: 1080 / 1920" in page and "--shape: 16 / 9" in page and "Broken" not in page
+
+
 def test_a_clip_can_be_sought_and_downloaded(tmp_path):
     c, _ = client(tmp_path, clips_path=str(tmp_path / "clips"))
     make_clip(tmp_path / "clips")
