@@ -127,7 +127,10 @@ def job(match: int, account: int) -> None:
     _, made, line = load(match)
     out = WORK / "jobs" / "short" / f"{match}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    (WORK / "output" / f"short-{match}").mkdir(parents=True, exist_ok=True)
+    parts = WORK / "output" / f"short-{match}"
+    parts.mkdir(parents=True, exist_ok=True)
+    for old in parts.glob("part-*"):  # from an earlier plan; one the game crashes in would pass for new
+        old.unlink()
     spec = film.job(made, line, account, f"/demos/{match}.dem", f"/output/short-{match}")
     out.write_text(json.dumps(spec, indent=2), encoding="utf-8")
 
@@ -142,7 +145,8 @@ def finish(match: int) -> None:
     (folder / "parts.txt").write_text("".join(f"file '{p}'\n" for p in parts), encoding="utf-8")
     subprocess.run(
         ["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", "parts.txt"]
-        + ["-vf", "ass=captions.ass:fontsdir=/usr/share/fonts/shorts", "-c:v", "libx264", "-crf", "18"]
+        + ["-vf", f"{film.COLOURS},ass=captions.ass:fontsdir=/usr/share/fonts/shorts"]
+        + ["-c:v", "libx264", "-crf", "18", *film.COLOUR_TAGS]
         + ["-preset", "medium", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "short.part.mp4"],
         cwd=folder,
         check=True,

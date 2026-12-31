@@ -12,6 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "clips"))
 
+from shorts import __main__ as shorts_main  # noqa: E402
 from shorts import between, check, director, film, inspect, mend  # noqa: E402
 from shorts.timeline import Event, Timeline, company, multi_kills, spans  # noqa: E402
 
@@ -125,6 +126,19 @@ def test_the_job_films_by_tick_across_a_pause():
     made = film.job(plan(), late, 7, "/demos/1.dem", "/output/short-1")
     assert made["videos"][0]["clip"] == {"start": "6272t", "end": "6656t"}
     assert made["defaults"]["resolution"] == {"width": 1080, "height": 1920}
+    # standing and crouching, or the picture jumps with every crouch
+    heights = {c.split()[1] for c in made["defaults"]["console"] if "pivot_z_offset" in c}
+    assert len(made["defaults"]["console"]) == 2 and len(heights) == 1
+
+
+def test_a_new_job_does_not_find_the_clips_of_the_last_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(shorts_main, "WORK", tmp_path)
+    monkeypatch.setattr(shorts_main, "load", lambda match: (tmp_path, plan(), line()))
+    old = tmp_path / "output" / "short-1" / "part-1.mp4"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"old")
+    shorts_main.job(1, 7)
+    assert not old.exists() and (tmp_path / "jobs" / "short" / "1.json").exists()
 
 
 def test_captions_follow_the_clips_and_cannot_give_commands():
