@@ -6,11 +6,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+import cv2
+import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "clips"))
 
-from shorts import check, director, film, inspect, mend  # noqa: E402
+from shorts import between, check, director, film, inspect, mend  # noqa: E402
 from shorts.timeline import Event, Timeline, company, multi_kills, spans  # noqa: E402
 
 
@@ -252,7 +254,7 @@ def test_a_broken_video_is_mended(tmp_path, monkeypatch):
             check=True,
         )
 
-    video("a.mp4", [*range(30), 24, 24, *range(32, 60)])
+    video("a.mp4", [*range(30), 20, 22, 24, 26, 28, *range(35, 60)])  # too long to be worked out
     job, again = tmp_path / "job.json", tmp_path / "again.json"
     job.write_text(
         json.dumps({"videos": [{"name": "a", "clip": {"start": "50t", "end": "80t"}, "output": "/output/a.mp4"}]})
@@ -264,6 +266,7 @@ def test_a_broken_video_is_mended(tmp_path, monkeypatch):
     video("a.again-1.mp4", range(first + 1, last - 9))  # the game crashed in the middle of it
     assert mend.main() == 3 and not (out / "a.again-1.mp4").exists()
     assert json.loads(again.read_text())["videos"][0]["clip"] == asked["clip"]
+    assert asked["preroll"] == mend.LEAD_S
     (out / "a.again-1.mp4").write_bytes(b"not a video")
     assert mend.main() == 3
     video("a.again-1.mp4", range(first + 1, last + 1))  # one frame off, as it can happen
@@ -272,3 +275,46 @@ def test_a_broken_video_is_mended(tmp_path, monkeypatch):
     old, hitches = inspect.faults(inspect.frames(str(out / "a.mp4")))
     assert not old and not hitches
     assert not again.exists() and not (out / "a.again-1.mp4").exists()
+
+    # A video the game crashed in is filmed again as a whole.
+    video("a.mp4", range(40))
+    assert mend.main() == 3
+    assert json.loads(again.read_text())["videos"] == json.loads(job.read_text())["videos"]
+
+    # A frame or two need no filming.
+    video("a.mp4", [*range(30), 24, 24, *range(32, 50), 40, *range(51, 60)])
+    assert mend.main() == 0
+    mended = inspect.frames(str(out / "a.mp4"))
+    assert len(mended) == 60 and inspect.faults(mended) == ([], [])
+
+
+def test_short_gaps_are_worked_out_and_long_ones_filmed():
+    assert mend.short_gaps([5, 6, 7, 20, 30, 31, 32, 33], 100, 120) == [(5, 7), (20, 20)]
+    assert mend.short_gaps([5, 6, 7, 20], 100, 60) == [(20, 20)]
+    assert mend.short_gaps([0, 99], 100, 120) == []
+
+
+def test_a_piece_that_would_flash_is_not_used():
+    flat = [bytes([50 + 2 * n]) * 100 for n in range(40)]
+    piece = flat[8:32]
+    assert not mend.flashes(flat, piece, 8, (18, 21), 0)
+    brighter = [bytes(min(255, x + 20) for x in pic) for pic in piece]
+    assert mend.flashes(flat, brighter, 8, (18, 21), 0)
+
+
+def test_in_between_pictures_move_the_world_but_not_the_panels():
+    rng = np.random.default_rng(1)
+    world = cv2.GaussianBlur(rng.integers(0, 255, (240, 480, 3), np.uint8), (0, 0), 3)
+    world = cv2.normalize(world, None, 0, 255, cv2.NORM_MINMAX)
+
+    def at(x):
+        picture = world[:, x : x + 400].copy()
+        picture[40:120, 40:140] = 255
+        cv2.putText(picture, "2915", (45, 95), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 0, 0), 3)
+        return picture
+
+    middles = between.between(at(20), at(28), 3)
+    for middle, x in zip(middles, (22, 24, 26), strict=True):
+        right = at(x).astype(int)
+        assert np.abs(middle[:, 180:380] - right[:, 180:380]).mean() < 3  # the world, where it should be
+        assert np.abs(middle[60:105, 60:120] - right[60:105, 60:120]).mean() < 2  # the number, unmoved

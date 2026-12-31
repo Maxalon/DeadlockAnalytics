@@ -17,7 +17,7 @@ look() {
 }
 if [ -z "${KEEP:-}" ]; then
   rm -f "$CLIPS_DIR/renderer$again" "$CLIPS_DIR/renderer${again%.json}.places"
-  "$here/render.sh" "$job" || exit 1
+  TRIES=1 "$here/render.sh" "$job" || echo "some videos are missing, they come again"
 fi
 for round in 1 2 3 4 5 6; do
   look; code=$?
