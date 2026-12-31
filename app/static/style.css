@@ -197,7 +197,7 @@ table.matches td { vertical-align: middle; }
 /* Clips */
 .clips { display: grid; gap: 28px; }
 .clip { min-width: 0; }
-.clip video { display: block; width: 100%; max-height: 80vh; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; }
+.clip video { display: block; width: min(100%, calc(80vh * (var(--shape)))); aspect-ratio: var(--shape); background: #000; border-radius: 12px; }
 .clip h2 { margin: 12px 0 2px; }
 .clip p { margin: 0 0 10px; }
 .clip-versions { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-width: 460px; }

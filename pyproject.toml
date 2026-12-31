@@ -16,7 +16,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest==9.1.1", "ruff==0.11.8"]
+# opencv and numpy: the tests of the clips' repair (clips/shorts/between.py)
+dev = ["pytest==9.1.1", "ruff==0.11.8", "opencv-python-headless==5.1.0.95"]
 
 [tool.setuptools]
 packages = ["app"]

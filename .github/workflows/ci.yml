@@ -17,8 +17,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
-      - run: ruff check app tests
-      - run: ruff format --check app tests
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg   # the clips' tests mend a real video
+      - run: ruff check app tests clips
+      - run: ruff format --check app tests clips
       - run: pytest -q
 
   test-fetcher:

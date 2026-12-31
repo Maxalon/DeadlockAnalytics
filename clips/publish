@@ -26,5 +26,15 @@ PY
 docker run --rm -v "$work:/new:ro" -v "${CLIPS_VOLUME:-deadlockanalytics_clips}:/clips" --entrypoint sh deadlock-shorts -c '
   set -e; rm -rf "/clips/.$1"; cp -r /new "/clips/.$1"
   ffmpeg -v error -ss "$3" -i "/clips/.$1/$2" -frames:v 1 -vf scale=1280:-2 -q:v 3 "/clips/.$1/poster.jpg"
+  python - "/clips/.$1" "$2" <<PY
+import json, subprocess, sys
+folder, video = sys.argv[1:]
+probe = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json"]
+stream = json.loads(subprocess.check_output([*probe, f"{folder}/{video}"]))["streams"][0]
+with open(f"{folder}/clip.json", encoding="utf-8") as f:
+    about = json.load(f)
+with open(f"{folder}/clip.json", "w", encoding="utf-8") as f:
+    json.dump(about | {"shape": [stream["width"], stream["height"]]}, f, ensure_ascii=False)
+PY
   chmod -R a+rX "/clips/.$1"; rm -rf "/clips/$1"; mv "/clips/.$1" "/clips/$1"' sh "$name" "${versions[0]}" "${POSTER_AT:-1}"
 echo "on the Clips page: /clips#$name"

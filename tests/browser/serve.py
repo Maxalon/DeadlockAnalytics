@@ -18,8 +18,8 @@ from tests.test_web import make_clip
 
 def main(port: int) -> None:
     folder = Path(tempfile.mkdtemp())
-    for name in ("first", "second"):
-        make_clip(folder / "clips", name, title=f"The {name} clip")
+    for name, shape in (("first", [3840, 2160]), ("second", [1080, 1920])):
+        make_clip(folder / "clips", name, title=f"The {name} clip", shape=shape)
     settings = Settings(
         database_path=str(folder / "browser.sqlite3"), clips_path=str(folder / "clips"), run_scheduler=False
     )

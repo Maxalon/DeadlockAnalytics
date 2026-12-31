@@ -1,0 +1,13 @@
+#!/bin/bash
+# Asks Claude the question in a folder (system.txt, schema.json, question.txt) and writes answer.json.
+# It goes through Claude Code, with the login it has on this server; there is no key to keep.
+# The question holds all-chat typed by strangers, so Claude gets no tools, no settings and an empty folder.
+set -euo pipefail
+folder=$(cd "$1" && pwd)
+empty=$(mktemp -d); trap 'rmdir "$empty"' EXIT
+cd "$empty"
+timeout 900 claude --print --safe-mode --tools "" --strict-mcp-config --no-session-persistence \
+  --model "${SHORT_MODEL:-claude-opus-5-6}" --effort high --output-format json \
+  --system-prompt "$(cat "$folder/system.txt")" --json-schema "$(cat "$folder/schema.json")" \
+  < "$folder/question.txt" > "$folder/answer.json.part"
+mv "$folder/answer.json.part" "$folder/answer.json"
