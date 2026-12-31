@@ -8,8 +8,10 @@ from .timeline import Timeline, clock
 WIDTH, HEIGHT = 1080, 1920
 TITLE_S = 2.8
 # The renderer writes BT.601 and doesn't say so; players take HD video for BT.709 and show wrong colours.
-COLOURS = "scale=in_color_matrix=bt601:out_color_matrix=bt709:in_range=tv:out_range=tv"
-COLOUR_TAGS = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
+COLOURS = (
+    "scale=in_color_matrix=bt601:out_color_matrix=bt709:in_range=tv:out_range=tv,"
+    "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
+)
 # The game's camera snaps between two heights (86 and 55) when the player crouches; somebody crouching at a
 # friend to say hello makes the whole picture jump several times a second. One height for both.
 STEADY = ["citadel_camera_override_pivot_z_offset 86", "citadel_camera_override_pivot_z_offset_crouching 86"]

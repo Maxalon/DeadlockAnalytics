@@ -146,7 +146,7 @@ def finish(match: int) -> None:
     subprocess.run(
         ["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", "parts.txt"]
         + ["-vf", f"{film.COLOURS},ass=captions.ass:fontsdir=/usr/share/fonts/shorts"]
-        + ["-c:v", "libx264", "-crf", "18", *film.COLOUR_TAGS]
+        + ["-c:v", "libx264", "-crf", "18"]
         + ["-preset", "medium", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "short.part.mp4"],
         cwd=folder,
         check=True,
