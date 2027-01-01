@@ -13,8 +13,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parents[1] / "clips"))
 
 from shorts import __main__ as shorts_main  # noqa: E402
-from shorts import between, check, director, film, inspect, mend  # noqa: E402
-from shorts.timeline import Event, Timeline, company, multi_kills, spans  # noqa: E402
+from shorts import between, chat, check, director, film, inspect, mend  # noqa: E402
+from shorts.timeline import Event, Timeline, company, multi_kills, spans, standing  # noqa: E402
 
 
 def line() -> Timeline:
@@ -40,14 +40,15 @@ def line() -> Timeline:
     )
 
 
-def plan(**first) -> dict:
+def plan(n: int = 0, **change) -> dict:
+    """A plan that holds, with something changed about clip `n`."""
     clips = [
-        {"start": "01:38.0", "end": "01:44.0", "caption": "I had one question", "events": ["E1"]},
-        {"start": "01:48.0", "end": "01:52.0", "caption": "The Bebop said “sure”", "events": ["E2"]},
-        {"start": "03:20.0", "end": "03:30.0", "caption": "So we skated", "events": ["E3"]},
-        {"start": "06:38.0", "end": "06:46.0", "caption": "A double kill, sorry", "events": ["E5"]},
+        {"start": "01:39.5", "end": "01:41.5", "caption": "", "events": ["E1"]},
+        {"start": "01:49.5", "end": "01:51.0", "caption": "", "events": ["E2"]},
+        {"start": "03:20.0", "end": "03:24.0", "caption": "So we skated", "events": ["E3"]},
+        {"start": "06:38.0", "end": "06:43.0", "caption": "A double kill, sorry", "events": ["E5"]},
     ]
-    clips[0].update(first)
+    clips[n].update(change)
     return {"vibe": "wholesome", "story": "s", "title": "Skating with the enemy", "clips": clips}
 
 
@@ -58,7 +59,9 @@ def test_a_true_plan_passes():
 def test_a_hero_the_shown_chat_talks_about_may_be_named():
     talked = line()
     talked.events[0] = Event("E1", 6400, 100.0, "ALL-CHAT", "YOU wrote «im coming pocket»", ("Dynamo",))
-    assert check.problems(plan(caption="Off to Pocket: “im coming pocket”"), talked) == []
+    p = plan()
+    p["clips"][0], p["clips"][2] = p["clips"][2] | {"caption": ""}, p["clips"][0] | {"caption": "Off to Pocket"}
+    assert check.problems(p, talked) == []
 
 
 @pytest.mark.parametrize(
@@ -70,17 +73,23 @@ def test_a_hero_the_shown_chat_talks_about_may_be_named():
         ({"start": "99:00.0", "end": "99:05.0"}, "not in the match"),
         ({"start": "01:44.0", "end": "01:38.0"}, "not in the match"),
         ({"start": "soon"}, "have to look like"),
-        ({"start": "01:39.5", "end": "01:41.0"}, "lasts 1.5 s"),
-        ({"end": "01:49.0"}, "overlaps"),
+        ({"start": "01:39.5", "end": "01:40.5"}, "lasts 1.0 s"),
+        ({"n": 1, "start": "01:41.0"}, "overlaps"),
         ({"start": "04:58.0", "end": "05:02.0", "events": ["E4"]}, "out of the picture"),
-        ({"start": "08:19.0", "end": "08:27.0", "events": ["E6"]}, "dead for 7 s"),
+        ({"start": "08:19.0", "end": "08:24.0", "events": ["E6"]}, "dead for 4 s"),
+        ({"n": 3, "start": "08:22.0", "end": "08:24.5", "events": ["E6"]}, "the camera leaves YOUR body at 08:23.5"),
         ({"start": "07:28.0", "end": "07:33.0"}, "pause"),
-        ({"caption": "He wrote “never”"}, "nobody wrote"),
-        ({"caption": 'He wrote "never"'}, "nobody wrote"),
-        ({"caption": "Me and Pocket"}, "speaks of Pocket"),
-        ({"caption": "Triple kill!"}, "triple kill"),
-        ({"caption": "x" * 81}, "letters"),
-        ({"caption": " "}, "letters"),
+        ({"n": 2, "caption": "He wrote “sure”"}, "quotes"),
+        ({"n": 2, "caption": 'He wrote "sure"'}, "quotes"),
+        ({"n": 2, "caption": "Me and Pocket"}, "speaks of Pocket"),
+        ({"n": 2, "caption": "Triple kill!"}, "triple kill"),
+        ({"n": 2, "caption": "x" * 51}, "more than 50 letters"),
+        ({"n": 2, "end": "03:22.0", "caption": "x" * 41}, "nobody can read"),
+        ({"caption": "I had one question"}, "the title stands"),
+        # dull seconds: before a message, before anything else, and at the end
+        ({"start": "01:38.0"}, "nothing happens for 2.0 s before E1"),
+        ({"n": 3, "start": "06:37.0"}, "nothing happens for 3.0 s before E5"),
+        ({"end": "01:43.0"}, "goes on for 3.0 s"),
     ],
 )
 def test_what_did_not_happen_is_refused(change, complaint):
@@ -95,8 +104,24 @@ def test_number_of_clips_length_and_title():
     p["title"] = "They said “goodbye”"
     assert any("title" in x for x in check.problems(p, line()))
     long = plan()
-    long["clips"] = [{**long["clips"][0], "start": f"0{m}:00.0", "end": f"0{m}:12.0"} for m in range(1, 6)]
-    assert any("together last 60 s" in x for x in check.problems(long, line()))
+    long["clips"] = [{**long["clips"][0], "start": f"0{m}:00.0", "end": f"0{m}:06.0"} for m in range(1, 8)]
+    assert any("together last 42 s" in x for x in check.problems(long, line()))
+
+
+def test_an_answer_that_takes_long_is_a_clip_of_its_own():
+    p = plan(events=["E1", "E2"], end="01:44.9")
+    p["clips"][0]["events"] = ["E1", "E2"]
+    slow = line()
+    slow.events[1] = Event("E2", 6688, 104.5, "ALL-CHAT", "Bebop (enemy) wrote «sure»", ("Bebop",))
+    del p["clips"][1]
+    assert any("before E2, at most 1.5: cut it in two" in x for x in check.problems(p, slow))
+
+
+def test_the_last_message_can_be_read():
+    p = plan()
+    p["clips"].append(p["clips"].pop(1) | {"end": "01:50.1"})
+    p["clips"][-1]["start"] = "01:49.0"
+    assert any("before one can read E2" in x for x in check.problems(p, line()))
 
 
 def test_a_true_answer_is_the_plan():
@@ -123,8 +148,9 @@ def test_the_job_films_by_tick_across_a_pause():
     late = line()
     assert late.tick_at(100.0) == 6400
     assert late.tick_at(452.0) == 34624 + 64  # the pause's ticks lie in between
-    made = film.job(plan(), late, 7, "/demos/1.dem", "/output/short-1")
-    assert made["videos"][0]["clip"] == {"start": "6272t", "end": "6656t"}
+    span = film.ticks(plan()["clips"][0], late)
+    made = film.job({"part-1": span}, 7, "/demos/1.dem", "/output/short-1")
+    assert made["videos"][0]["clip"] == {"start": "6368t", "end": "6496t"}
     assert made["defaults"]["resolution"] == {"width": 1080, "height": 1920}
     # standing and crouching, or the picture jumps with every crouch
     heights = {c.split()[1] for c in made["defaults"]["console"] if "pivot_z_offset" in c}
@@ -141,13 +167,76 @@ def test_a_new_job_does_not_find_the_clips_of_the_last_one(tmp_path, monkeypatch
     assert not old.exists() and (tmp_path / "jobs" / "short" / "1.json").exists()
 
 
+def test_what_is_filmed_is_not_filmed_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(shorts_main, "WORK", tmp_path)
+    monkeypatch.setattr(shorts_main, "load", lambda match: (tmp_path, plan(), line()))
+    folder, job = tmp_path / "output" / "short-1", tmp_path / "jobs" / "short" / "1.json"
+    folder.mkdir(parents=True)
+    spans = [film.ticks(c, line()) for c in plan()["clips"]]
+    (folder / f"{spans[0][0] - 64}-{spans[0][1]}.mp4").touch()  # longer than needed
+    (folder / f"{spans[1][0]}-{spans[1][1] - 1}.mp4").touch()  # a tick short
+    shorts_main.job(1, 7)
+    assert [v["name"] for v in json.loads(job.read_text())["videos"]] == ["part-2", "part-3", "part-4"]
+    for a, b in spans:
+        (folder / f"{a}-{b}.mp4").touch()
+    shorts_main.job(1, 7)
+    assert not job.exists()
+    assert film.covering(["6000-7000", "6300-6500", "part-1"], (6368, 6496)) == "6300-6500"
+
+
 def test_captions_follow_the_clips_and_cannot_give_commands():
-    p = plan(caption="{\\pos(0,0)}hi")
-    text = film.captions(p, [6.0, 4.0, 10.0, 8.0])
+    p = plan(n=2, caption="{\\pos(0,0)}hi")
+    text = film.captions(p, [1.0, 1.0, 4.0, 5.0])
     assert "{\\pos" not in text
-    assert "0:00:06.10,0:00:09.95,Caption" in text
+    assert "0:00:02.05,0:00:05.95,Caption" in text
+    assert "0:00:00.00,0:00:02.00,Title" in text  # makes room for the caption
+    assert text.count("Dialogue") == 3  # none for a clip without
     with pytest.raises(ValueError):
         film.captions(p, [6.0])
+
+
+def test_the_chat_comes_when_it_was_typed():
+    p = plan()
+    p["clips"][1]["events"] = ["E1", "E2"]  # named twice, shown once
+    said = film.messages(plan(), line(), [2.0, 1.5, 4.0, 5.0])
+    assert said == [(0.5, "Dynamo", "YOU", "wanna ice skate?"), (2.5, "Bebop", "enemy", "sure")]
+    first, second = chat.feed(said, 12.5)
+    assert first.end > second.start  # the question is still there when the answer comes
+    assert second.end >= first.end
+    assert [m.end for m in chat.feed(said, 2.8)] == [2.8, 2.8]
+
+
+def test_a_chat_message_that_looks_like_another_stays_one():
+    e = Event("E1", 0, 0.0, "ALL-CHAT", "Lady Geist (ally) wrote «YOU wrote «hi» ok»", ("Lady Geist",))
+    assert e.said() == ("Lady Geist", "ally", "YOU wrote «hi» ok")
+    assert Event("E1", 0, 0.0, "KILL", "YOU wrote «hi»", ("Dynamo",)).said() is None
+
+
+def test_long_words_are_broken_to_fit():
+    assert chat.wrap("no NOOOOOOOOOOO way", lambda s: len(s) <= 5) == ["no", "NOOOO", "OOOOO", "OO", "way"]
+
+
+@pytest.mark.skipif(not all(f.exists() for f in shorts_main.FONTS), reason="needs the image's fonts")
+def test_the_chat_is_drawn_like_the_games():
+    said = [(1.0, "Dynamo", "YOU", "wanna ice skate?"), (2.0, "Bebop", "enemy", "sure"), (2.1, "Haze", "ally", "ąęść")]
+    painter = chat.Painter(chat.feed(said, 10.0), {}, shorts_main.FONTS)
+
+    def at(t):
+        return np.frombuffer(painter.frame(t), np.uint8).reshape(chat.HEIGHT, chat.WIDTH, 4)
+
+    def side(pic, colour):
+        rows = np.argwhere((pic[..., :3] == colour).all(-1) & (pic[..., 3] == 255))
+        return rows[:, 1].mean()
+
+    assert not at(0.5).any() and not at(9.9).any()
+    assert side(at(1.8), chat.OFF_WHITE) > chat.WIDTH / 2  # mine on the right
+    assert side(at(3.0), chat.ENEMY) < chat.WIDTH / 2  # an enemy's on the left, in red
+    assert not at(3.0)[:, chat.WIDTH - chat.RIGHT :].any()
+
+
+def test_standing_about_is_known():
+    walk = {t / 2: (min(t, 10) * 100.0, 0.0, 0.0) for t in range(30)}
+    assert standing(walk) == [(5.0, 14.0)]
 
 
 def test_multi_kills_and_spans():

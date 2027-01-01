@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from bisect import bisect_right
 from collections import defaultdict
 from dataclasses import asdict, dataclass, field
@@ -33,6 +34,12 @@ PEACE_S = 4.0  # no damage between the two within this long of a moment
 
 IN_PICTURE_M = 40.0
 
+# YOU standing about, which makes a dull picture: slower than this, for at least this long.
+STILL_M_PER_S = 0.7
+STILL_S = 2.0
+
+SAID = re.compile(r"(YOU|.+? \((ally|enemy)\)) wrote «(.*)»", re.S)
+
 
 @dataclass(frozen=True)
 class Event:
@@ -49,6 +56,11 @@ class Event:
         when = clock(self.t) + (f"-{clock(self.end)}" if self.end else "")
         return f"{self.id} {when} {self.kind}: {self.text}{'' if self.near else ' [far]'}"
 
+    def said(self) -> tuple[str, str, str] | None:
+        """(hero, "YOU" / "ally" / "enemy", text) of a chat message."""
+        m = SAID.fullmatch(self.text) if self.kind == "ALL-CHAT" else None
+        return (self.heroes[0], m[2] or "YOU", m[3]) if m else None
+
 
 @dataclass
 class Timeline:
@@ -62,6 +74,7 @@ class Timeline:
     clock_ticks: list[tuple[float, int]] = field(default_factory=list)  # (seconds, tick), ascending
     dead: list[tuple[float, float]] = field(default_factory=list)  # when YOU were
     pauses: list[float] = field(default_factory=list)  # the clock stands still at these
+    still: list[tuple[float, float]] = field(default_factory=list)  # when YOU stood about
 
     def save(self, path) -> None:
         with open(path, "w", encoding="utf-8") as f:
@@ -72,8 +85,8 @@ class Timeline:
         with open(path, encoding="utf-8") as f:
             raw = json.load(f)
         raw["events"] = [Event(**{**e, "heroes": tuple(e["heroes"])}) for e in raw["events"]]
-        for key in ("clock_ticks", "dead"):
-            raw[key] = [tuple(x) for x in raw[key]]
+        for key in ("clock_ticks", "dead", "still"):
+            raw[key] = [tuple(x) for x in raw.get(key, [])]
         return cls(**raw)
 
     def tick_at(self, t: float) -> int:
@@ -90,6 +103,7 @@ class Timeline:
                 f"Your team: {', '.join(self.teams['mine'])}",
                 f"Enemies: {', '.join(self.teams['theirs'])}",
                 f"YOU were dead: {', '.join(f'{clock(a)}-{clock(b)}' for a, b in self.dead) or 'never'}",
+                f"YOU stood still: {', '.join(f'{clock(a)}-{clock(b)}' for a, b in self.still) or 'never'}",
                 f"The game was paused at: {', '.join(clock(t) for t in self.pauses) or 'never'}",
                 "",
                 *(e.line() for e in self.events),
@@ -115,6 +129,17 @@ def spans(times: list[float], step: float, gap: float, least: float) -> list[tup
     if last is not None and last - start >= least:
         out.append((start, last))
     return out
+
+
+def standing(where: dict[float, tuple[float, float, float]]) -> list[tuple[float, float]]:
+    """When a hero hardly moved, from their places by sample time."""
+    slow = STILL_M_PER_S * SAMPLE_S * UNITS_PER_METRE
+    return spans(
+        [t for t, p in sorted(where.items()) if (q := where.get(t + SAMPLE_S)) and math.dist(p, q) < slow],
+        SAMPLE_S,
+        0,
+        STILL_S,
+    )
 
 
 def multi_kills(kills: list[tuple[float, str, str]]) -> list[tuple[float, float, str, list[str]]]:
@@ -309,6 +334,7 @@ def read(demo_path: str, names: dict, me: int, leavers: dict[int, float] | None 
         clock_ticks=marks,
         dead=spans([t for t in sampled if t not in alive[my_id]], SAMPLE_S, 0, 1),
         pauses=pauses,
+        still=standing(everywhere[my_id]),
     )
 
 
