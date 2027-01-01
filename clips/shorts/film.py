@@ -1,12 +1,15 @@
-"""From a checked plan to a file: the renderer's job, and the captions over the finished clips."""
+"""From a checked plan to a file: the renderer's job, and what is put over the finished clips."""
 
 from __future__ import annotations
+
+import re
 
 from .check import seconds
 from .timeline import Timeline, clock
 
 WIDTH, HEIGHT = 1080, 1920
-TITLE_S = 2.8
+TITLE_S = 2.5  # at most; a caption before that takes its place
+CHAT_Y = 860  # where the chat's strip starts: below YOU, above what the apps put over a video's lower end
 # The renderer writes BT.601 and doesn't say so; players take HD video for BT.709 and show wrong colours.
 COLOURS = (
     "scale=in_color_matrix=bt601:out_color_matrix=bt709:in_range=tv:out_range=tv,"
@@ -25,7 +28,7 @@ WrapStyle: 0
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, BorderStyle, Outline, Shadow, \
 Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Caption,Barlow,76,&H00DDEFFF,&H00100C0A,&H80000000,-1,1,6,2,2,110,150,470,1
+Style: Caption,Barlow,80,&H00DDEFFF,&H00100C0A,&H80000000,-1,1,6,2,8,90,90,260,1
 Style: Title,Barlow,98,&H00DDEFFF,&H00100C0A,&H80000000,-1,1,7,3,8,90,90,260,1
 
 [Events]
@@ -33,13 +36,13 @@ Format: Layer, Start, End, Style, Text
 """
 
 
-def job(plan: dict, line: Timeline, account: int, demo: str, folder: str, quality: str = "high") -> dict:
-    """One video per clip, all in one start of the game. JSON is YAML, so it can be written as is."""
-    videos = []
-    for n, clip in enumerate(plan["clips"], 1):
-        # Ticks and not the clock: the same moment for both programs, whatever they make of pauses.
-        start, end = (f"{line.tick_at(seconds(clip[key]))}t" for key in ("start", "end"))
-        videos.append({"name": f"part-{n}", "clip": {"start": start, "end": end}, "output": f"{folder}/part-{n}.mp4"})
+def ticks(clip: dict, line: Timeline) -> tuple[int, int]:
+    """Ticks and not the clock: the same moment for both programs, whatever they make of pauses."""
+    return line.tick_at(seconds(clip["start"])), line.tick_at(seconds(clip["end"]))
+
+
+def job(clips: dict[str, tuple[int, int]], account: int, demo: str, folder: str, quality: str = "high") -> dict:
+    """One video per clip (name: ticks), all in one start of the game. JSON is YAML, so it can be written as is."""
     return {
         "defaults": {
             "demo": demo,
@@ -50,20 +53,47 @@ def job(plan: dict, line: Timeline, account: int, demo: str, folder: str, qualit
             "camera": {"type": "player", "target": {"account_id": account}, "distance": 270, "fov": 90},
             "console": STEADY,
         },
-        "videos": videos,
+        "videos": [
+            {"name": name, "clip": {"start": f"{a}t", "end": f"{b}t"}, "output": f"{folder}/{name}.mp4"}
+            for name, (a, b) in clips.items()
+        ],
     }
+
+
+def covering(names: list[str], span: tuple[int, int]) -> str | None:
+    """The footage ("<first tick>-<last tick>") that has this span in it, the shortest."""
+    found = [(int(m[2]) - int(m[1]), n) for n in names if (m := re.fullmatch(r"(\d+)-(\d+)", n))]
+    fits = [(size, n) for size, n in found if int(n.split("-")[0]) <= span[0] and span[1] <= int(n.split("-")[1])]
+    return min(fits)[1] if fits else None
+
+
+def messages(plan: dict, line: Timeline, lengths: list[float]) -> list[tuple[float, str, str, str]]:
+    """The chat messages the plan names: (second of the video, hero, side, text)."""
+    events = {e.id: e for e in line.events}
+    out, at = {}, 0.0
+    for clip, length in zip(plan["clips"], lengths, strict=True):
+        a, b = ticks(clip, line)
+        for e in (events[ref] for ref in clip["events"]):
+            if said := e.said():
+                out[e.id] = (at + length * min(1.0, max(0.0, (e.tick - a) / (b - a))), *said)
+        at += length
+    return sorted(out.values())
 
 
 def captions(plan: dict, lengths: list[float]) -> str:
     """Subtitles (ASS) for the clips one after the other; `lengths` as rendered, in seconds."""
-    rows, at = [f"Dialogue: 1,{_time(0)},{_time(TITLE_S)},Title,{{\\fad(150,250)}}{_safe(plan['title'])}"], 0.0
+    rows, at, title = [], 0.0, min(TITLE_S, sum(lengths))
     for clip, length in zip(plan["clips"], lengths, strict=True):
-        rows.append(
-            f"Dialogue: 0,{_time(at + 0.1)},{_time(at + length - 0.05)},Caption,"
-            f"{{\\fad(120,80)}}{_safe(clip['caption'])}"
-        )
+        if clip["caption"].strip():
+            title = min(title, at)
+            rows.append(
+                f"Dialogue: 0,{_time(at + 0.05)},{_time(at + length - 0.05)},Caption,"
+                f"{{\\fad(80,60)}}{_safe(clip['caption'])}"
+            )
         at += length
-    return ASS + "\n".join(rows) + "\n"
+    return ASS + "\n".join(
+        [f"Dialogue: 1,{_time(0)},{_time(title)},Title,{{\\fad(0,120)}}{_safe(plan['title'])}", *rows, ""]
+    )
 
 
 def _time(s: float) -> str:
@@ -83,6 +113,8 @@ def show(plan: dict, line: Timeline) -> str:
     out = [f"“{plan['title']}”  ({plan['vibe']}, {total:.0f} s)", plan["story"], ""]
     for n, c in enumerate(plan["clips"], 1):
         length = seconds(c["end"]) - seconds(c["start"])
-        out.append(f"{n}. {clock(seconds(c['start']))}-{clock(seconds(c['end']))} ({length:.1f} s)  {c['caption']}")
+        out.append(
+            f"{n}. {clock(seconds(c['start']))}-{clock(seconds(c['end']))} ({length:.1f} s)  {c['caption']}".rstrip()
+        )
         out += [f"     {events[e].line()}" for e in c["events"]]
     return "\n".join(out)

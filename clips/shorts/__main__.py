@@ -3,8 +3,8 @@
 fetch <match> [--salts JSON]     the replay, into /work/demos
 ask <match> [--hint TEXT]        the timeline and the question for Claude, into /work/shorts/<match>
 answer <match> [--hint TEXT]     checks the answer: the plan, or exit code 3 and a new question
-job <match>                      the renderer's job for the plan, checked again
-finish <match>                   the rendered clips with captions, as short.mp4
+job <match>                      the renderer's job for what isn't filmed yet
+finish <match>                   the rendered clips with captions and chat, as short.mp4
 """
 
 from __future__ import annotations
@@ -13,17 +13,19 @@ import argparse
 import bz2
 import json
 import os
+import re
 import subprocess
 import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import check, director, film, inspect
+from . import chat, check, director, film, inspect, mend
 from .timeline import Timeline, read
 
 WORK = Path(os.environ.get("CLIPS_DIR", "/work"))
 API = "https://api.deadlock-api.com/v1"
+FONTS = [Path("/usr/share/fonts/shorts/barlow-700.ttf"), Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")]
 AGENT = {"User-Agent": "DeadlockAnalytics (self-hosted)"}
 
 
@@ -123,35 +125,95 @@ def load(match: int) -> tuple[Path, dict, Timeline]:
     return folder, made, line
 
 
+def footage(match: int) -> Path:
+    """What was filmed of a match. A clip is `part-<n>.mp4` until it was looked at, then `<first tick>-<last
+    tick>.mp4`: a plan that only cuts shorter or changes words needs nothing filmed again."""
+    return WORK / "output" / f"short-{match}"
+
+
+def sources(made: dict, line: Timeline, folder: Path) -> list[tuple[str, tuple[int, int]]]:
+    """Per clip the footage it is in (or will be), and the ticks of the clip."""
+    there = [p.stem for p in folder.glob("*-*.mp4")]
+    spans = [film.ticks(clip, line) for clip in made["clips"]]
+    return [(film.covering(there, span) or f"part-{n}", span) for n, span in enumerate(spans, 1)]
+
+
 def job(match: int, account: int) -> None:
+    """Writes the renderer's job for what isn't filmed yet; no file if that is nothing."""
     _, made, line = load(match)
     out = WORK / "jobs" / "short" / f"{match}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    parts = WORK / "output" / f"short-{match}"
-    parts.mkdir(parents=True, exist_ok=True)
-    for old in parts.glob("part-*"):  # from an earlier plan; one the game crashes in would pass for new
+    out.unlink(missing_ok=True)
+    folder = footage(match)
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.glob("part-*"):  # from an earlier plan; one the game crashes in would pass for new
         old.unlink()
-    spec = film.job(made, line, account, f"/demos/{match}.dem", f"/output/short-{match}")
-    out.write_text(json.dumps(spec, indent=2), encoding="utf-8")
+    new = {name: span for name, span in sources(made, line, folder) if name.startswith("part-")}
+    if new:
+        spec = film.job(new, account, f"/demos/{match}.dem", f"/output/{folder.name}")
+        out.write_text(json.dumps(spec, indent=2), encoding="utf-8")
 
 
 def finish(match: int) -> None:
-    folder, made, _ = load(match)
-    parts = [WORK / "output" / f"short-{match}" / f"part-{n}.mp4" for n in range(1, len(made["clips"]) + 1)]
-    look(parts, folder)
-    probe = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"]
-    lengths = [float(subprocess.check_output([*probe, str(p)])) for p in parts]
+    folder, made, line = load(match)
+    filmed = footage(match)
+    clips = sources(made, line, filmed)
+    new = {name: span for name, span in clips if name.startswith("part-")}
+    look([filmed / f"{name}.mp4" for name in new], folder)
+    for name, (a, b) in new.items():
+        (filmed / f"{name}.mp4").rename(filmed / f"{a}-{b}.mp4")
+    put_together([(filmed / f"{name}.mp4", span) for name, span in sources(made, line, filmed)], made, line, folder)
+
+
+def put_together(clips: list[tuple[Path, tuple[int, int]]], made: dict, line: Timeline, folder: Path) -> None:
+    """The cut, the captions and the chat."""
+    rate = mend.rate(clips[0][0])
+    inputs, cuts, lengths = [], [], []
+    for n, (path, (a, b)) in enumerate(clips):
+        first, last = (int(x) for x in path.stem.split("-"))
+        per_tick = max(1, round(len(inspect.frames(str(path))) / (last - first)))  # filmed at 64 or 128 a second
+        inputs += ["-i", str(path)]
+        cut = f"start_frame={(a - first) * per_tick}:end_frame={(b - first) * per_tick}"
+        cuts.append(f"[{n}:v]trim={cut},setpts=PTS-STARTPTS[v{n}]")
+        lengths.append((b - a) * per_tick / rate)
+    total = sum(lengths) + check.HOLD_S
     (folder / "captions.ass").write_text(film.captions(made, lengths), encoding="utf-8")
-    (folder / "parts.txt").write_text("".join(f"file '{p}'\n" for p in parts), encoding="utf-8")
-    subprocess.run(
-        ["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", "parts.txt"]
-        + ["-vf", f"{film.COLOURS},ass=captions.ass:fontsdir=/usr/share/fonts/shorts"]
-        + ["-c:v", "libx264", "-crf", "18"]
-        + ["-preset", "medium", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "short.part.mp4"],
+    messages = chat.feed(film.messages(made, line, lengths), total)
+    painter = chat.Painter(messages, portraits({m.hero for m in messages}), FONTS)
+    hold = f"tpad=stop_mode=clone:stop_duration={check.HOLD_S}"
+    joined = "".join(f"[v{n}]" for n in range(len(clips))) + f"concat=n={len(clips)},{hold}[all]"
+    over = f"[{len(clips)}:v]scale=out_color_matrix=bt709:out_range=tv,format=yuva420p[chat]"
+    final = f"[all]{film.COLOURS},ass=captions.ass:fontsdir={FONTS[0].parent}[told]"
+    graph = ";".join([*cuts, joined, over, final, f"[told][chat]overlay=0:{film.CHAT_Y}:format=yuv420[out]"])
+    strip = ["-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{chat.WIDTH}x{chat.HEIGHT}", "-r", str(rate), "-i", "-"]
+    encoder = subprocess.Popen(
+        ["ffmpeg", "-v", "error", "-y", *inputs, *strip, "-filter_complex", graph, "-map", "[out]"]
+        + ["-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p"]
+        + ["-movflags", "+faststart", "short.part.mp4"],
         cwd=folder,
-        check=True,
+        stdin=subprocess.PIPE,
     )
+    with encoder:
+        for i in range(round(total * rate)):
+            encoder.stdin.write(painter.frame(i / rate))
+    if encoder.returncode:
+        sys.exit("ffmpeg could not put the short together")
     (folder / "short.part.mp4").rename(folder / "short.mp4")
+
+
+def portraits(heroes: set[str]) -> dict[str, Path]:
+    """The heroes' faces as in the game's chat, kept after the first time."""
+    folder = WORK / "shorts" / "heroes"
+    folder.mkdir(parents=True, exist_ok=True)
+    out = {h: folder / f"{re.sub(r'[^A-Za-z0-9]', '_', h)}.png" for h in heroes}
+    if any(not p.exists() for p in out.values()):
+        images = {h["name"]: h["images"] for h in json.load(get(f"{API}/assets/heroes?language=english"))}
+        for hero, path in out.items():
+            if not path.exists():
+                part = path.with_suffix(".part")
+                part.write_bytes(get(images[hero]["icon_image_small"]).read())
+                part.rename(path)
+    return out
 
 
 def look(parts: list[Path], folder: Path) -> None:

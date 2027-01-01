@@ -25,7 +25,8 @@ account=$(sed -n 's/^SHORT_ACCOUNT=//p' "$CLIPS_DIR/.env")
 
 if [ "${1:-}" = --render ]; then
   step job
-  "$here/film.sh" "/jobs/short/$match.json"
+  # No job: everything in the plan has been filmed before.
+  [ ! -f "$renderer/jobs/short/$match.json" ] || "$here/film.sh" "/jobs/short/$match.json"
   "$here/guard.sh" wait
   step finish &
   pid=$!

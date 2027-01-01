@@ -8,17 +8,25 @@ replay is played in the real game by [deadlock-renderer](https://github.com/dead
 
 1. **Timeline** (`shorts/timeline.py`): the replay as a short text. Kills, multi-kills, ults, successful
    parries, all-chat, leavers, objectives, and enemies who stay close without hurting each other.
-2. **Plan** (`shorts/director.py`, `ask`): Claude finds the match's vibe and returns title, clips and captions.
-3. **Check** (`shorts/check.py`): every time and event has to be in the timeline, quotes have to be
-   all-chat by the letter, named heroes have to be part of what is shown. What fails goes back to Claude,
+2. **Plan** (`shorts/director.py`, `ask`): Claude finds the match's vibe and returns title, clips and the few
+   captions it needs. 15 to 25 s is the aim. Messages named in the plan are shown as the game's chat.
+3. **Check** (`shorts/check.py`): every time and event has to be in the timeline, named heroes have to be
+   part of what is shown, a clip may not wait for more than a second or two before, between or after its events
+   (a slow answer is a clip of its own), and there has to be time to read every message. What fails goes back to Claude,
    and a plan that stays wrong is never rendered. An edited `plan.json` is checked again before rendering.
 4. **Film** (`shorts/film.py`, `film.sh`): one clip each at 1080x1920. The camera keeps one height: the game's own
    snaps up and down when the player crouches, and refilming can't mend that.
 5. **Look and mend** (`shorts/inspect.py`, `shorts/mend.py`): every frame is compared with the ones before it.
    Where a clip shows an old picture again or hitches for up to a fortieth of a second, those frames are worked
    out from their neighbours (`shorts/between.py`). Longer moments are filmed again and put in, unless they would
-   flash there. A clip that stays broken is never used. `part-<n>.png` shows 24 consecutive frames of each clip.
-6. **Cut**: captions, and the clips in one video.
+   flash there. A clip that stays broken is never used. `part-<n>.png` shows 24 consecutive frames of each new clip.
+6. **Cut**: the clips in one video, with captions at the top and the chat at the bottom (`shorts/chat.py`). The
+   chat is drawn from the replay's messages in the style of the game's own. That one isn't filmed, since it shows
+   the players' Steam names and everything anybody typed.
+
+Footage that was looked at stays in `renderer/output/short-<match>/`, named by its ticks. Changing words in
+`plan.json` or cutting a clip shorter therefore takes a minute or two and films nothing. Delete that folder after
+changing how is filmed (size, camera, frame rate).
 
 The renderer is patched for a slow GPU. The game waits only about 0.2 s for a frame to be finished, then gets
 ahead and presents images it never drew into, and an old picture is filmed. `DLR_MAX_FPS` gives every frame time:
