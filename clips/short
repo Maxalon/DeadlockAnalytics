@@ -27,6 +27,13 @@ if [ "${1:-}" = --render ]; then
   step job
   # No job: everything in the plan has been filmed before.
   [ ! -f "$renderer/jobs/short/$match.json" ] || "$here/film.sh" "/jobs/short/$match.json"
+  # The same moments once more in real time, for the sound. A clip that fails is tried again on its own.
+  for _ in 1 2 3; do
+    step sound
+    [ -f "$renderer/jobs/short/$match.sound.json" ] || break
+    TRIES=1 DLR_MAX_FPS=0 DLR_FILM_FPS=30 DLR_PLAYBACK_FPS=30 DLR_GPU_MEM_LEVEL=0 \
+      "$here/render.sh" "/jobs/short/$match.sound.json" || echo "some sound is missing, it comes again"
+  done
   "$here/guard.sh" wait
   step finish &
   pid=$!

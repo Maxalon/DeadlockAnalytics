@@ -20,9 +20,14 @@ replay is played in the real game by [deadlock-renderer](https://github.com/dead
    Where a clip shows an old picture again or hitches for up to a fortieth of a second, those frames are worked
    out from their neighbours (`shorts/between.py`). Longer moments are filmed again and put in, unless they would
    flash there. A clip that stays broken is never used. `part-<n>.png` shows 24 consecutive frames of each new clip.
-6. **Cut**: the clips in one video, with captions at the top and the chat at the bottom (`shorts/chat.py`). The
+6. **Sound** (`shorts/sound.py`): the same moments played once more in real time at 320x568, since sound can't be
+   recorded at 2 frames a second. 30 frames a second is what this server keeps up with. Where a frame is late anyway,
+   the renderer cuts that time out of the sound and blends over the cut. What was recorded is kept in
+   `renderer/output/short-<match>/sound/`.
+7. **Cut**: the clips in one video, with captions at the top and the chat at the bottom (`shorts/chat.py`). The
    chat is drawn from the replay's messages in the style of the game's own. That one isn't filmed, since it shows
-   the players' Steam names and everything anybody typed.
+   the players' Steam names and everything anybody typed. The sound goes over from clip to clip, quiet clips
+   are brought up, and the whole is levelled to -14 LUFS.
 
 Footage that was looked at stays in `renderer/output/short-<match>/`, named by its ticks. Changing words in
 `plan.json` or cutting a clip shorter therefore takes a minute or two and films nothing. Delete that folder after
@@ -33,11 +38,14 @@ ahead and presents images it never drew into, and an old picture is filmed. `DLR
 2 a second for 1080p, 0.5 for 4K. It films one frame per replay tick (64/s, played at 60), or two for screens with
 120 Hz: `DLR_FILM_FPS=128 DLR_PLAYBACK_FPS=120`.
 
+The patch also mends the sound recording for this use: the flash to the sky that ties sound to picture is found in
+front of bright scenes too, and a moment without any sound no longer spoils the whole recording.
+
 `film.sh` films any job of the renderer that way, and `publish` puts the result on the site's Clips page.
 
 `guard.sh` keeps the renderer out of the way: it waits for, and freezes during, any other video encoding
 on the server (Jellyfin). Everything lands in `$CLIPS_DIR/shorts/<match>/`: `timeline.txt`, `plan.json`,
-`part-<n>.png`, `short.mp4`. Shorts are silent for now.
+`part-<n>.png`, `short.mp4`.
 
 ## Setup
 

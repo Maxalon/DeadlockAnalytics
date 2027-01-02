@@ -4,7 +4,8 @@ fetch <match> [--salts JSON]     the replay, into /work/demos
 ask <match> [--hint TEXT]        the timeline and the question for Claude, into /work/shorts/<match>
 answer <match> [--hint TEXT]     checks the answer: the plan, or exit code 3 and a new question
 job <match>                      the renderer's job for what isn't filmed yet
-finish <match>                   the rendered clips with captions and chat, as short.mp4
+sound <match>                    the renderer's job for the sound that isn't recorded yet
+finish <match>                   the rendered clips with captions, chat and sound, as short.mp4
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import chat, check, director, film, inspect, mend
+from . import chat, check, director, film, inspect, mend, sound
 from .timeline import Timeline, read
 
 WORK = Path(os.environ.get("CLIPS_DIR", "/work"))
@@ -154,19 +155,43 @@ def job(match: int, account: int) -> None:
         out.write_text(json.dumps(spec, indent=2), encoding="utf-8")
 
 
+def record(match: int, account: int) -> None:
+    """Writes the renderer's job for the sound that isn't recorded yet; no file if that is nothing."""
+    _, made, line = load(match)
+    out = WORK / "jobs" / "short" / f"{match}.sound.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.unlink(missing_ok=True)
+    folder = footage(match) / "sound"
+    folder.mkdir(parents=True, exist_ok=True)
+    if new := sound.missing([film.ticks(clip, line) for clip in made["clips"]], folder):
+        spec = sound.job(new, account, f"/demos/{match}.dem", f"/output/{folder.parent.name}/{folder.name}")
+        out.write_text(json.dumps(spec, indent=2), encoding="utf-8")
+
+
 def finish(match: int) -> None:
     folder, made, line = load(match)
     filmed = footage(match)
+    heard = sound.recorded(filmed / "sound")
+    sounds = [(film.covering(heard, span), span) for span in (film.ticks(clip, line) for clip in made["clips"])]
+    if not all(name for name, _ in sounds):
+        sys.exit("some clips have no sound, nothing was put together")
     clips = sources(made, line, filmed)
     new = {name: span for name, span in clips if name.startswith("part-")}
     look([filmed / f"{name}.mp4" for name in new], folder)
     for name, (a, b) in new.items():
         (filmed / f"{name}.mp4").rename(filmed / f"{a}-{b}.mp4")
-    put_together([(filmed / f"{name}.mp4", span) for name, span in sources(made, line, filmed)], made, line, folder)
+    shown = [(filmed / f"{name}.mp4", span) for name, span in sources(made, line, filmed)]
+    put_together(shown, sounds, made, line, folder)
 
 
-def put_together(clips: list[tuple[Path, tuple[int, int]]], made: dict, line: Timeline, folder: Path) -> None:
-    """The cut, the captions and the chat."""
+def put_together(
+    clips: list[tuple[Path, tuple[int, int]]],
+    sounds: list[tuple[str, tuple[int, int]]],
+    made: dict,
+    line: Timeline,
+    folder: Path,
+) -> None:
+    """The cut, the captions, the chat and the sound."""
     rate = mend.rate(clips[0][0])
     inputs, cuts, lengths = [], [], []
     for n, (path, (a, b)) in enumerate(clips):
@@ -178,6 +203,7 @@ def put_together(clips: list[tuple[Path, tuple[int, int]]], made: dict, line: Ti
         lengths.append((b - a) * per_tick / rate)
     total = sum(lengths) + check.HOLD_S
     (folder / "captions.ass").write_text(film.captions(made, lengths), encoding="utf-8")
+    sound.lay(sounds, lengths, total, clips[0][0].parent / "sound", folder / "sound.wav")
     messages = chat.feed(film.messages(made, line, lengths), total)
     painter = chat.Painter(messages, portraits({m.hero for m in messages}), FONTS)
     hold = f"tpad=stop_mode=clone:stop_duration={check.HOLD_S}"
@@ -187,7 +213,8 @@ def put_together(clips: list[tuple[Path, tuple[int, int]]], made: dict, line: Ti
     graph = ";".join([*cuts, joined, over, final, f"[told][chat]overlay=0:{film.CHAT_Y}:format=yuv420[out]"])
     strip = ["-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{chat.WIDTH}x{chat.HEIGHT}", "-r", str(rate), "-i", "-"]
     encoder = subprocess.Popen(
-        ["ffmpeg", "-v", "error", "-y", *inputs, *strip, "-filter_complex", graph, "-map", "[out]"]
+        ["ffmpeg", "-v", "error", "-y", *inputs, *strip, "-i", "sound.wav"]
+        + ["-filter_complex", graph, "-map", "[out]", "-map", f"{len(clips) + 1}:a", "-c:a", "aac", "-b:a", "192k"]
         + ["-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p"]
         + ["-movflags", "+faststart", "short.part.mp4"],
         cwd=folder,
@@ -230,13 +257,13 @@ def look(parts: list[Path], folder: Path) -> None:
 
 def main() -> None:
     p = argparse.ArgumentParser(prog="shorts")
-    p.add_argument("step", choices=["fetch", "ask", "answer", "job", "finish"])
+    p.add_argument("step", choices=["fetch", "ask", "answer", "job", "sound", "finish"])
     p.add_argument("match", type=int)
     p.add_argument("--salts")
     p.add_argument("--hint", default="")
     p.add_argument("--account", type=int, default=int(os.environ.get("SHORT_ACCOUNT") or 0))
     a = p.parse_args()
-    if a.step in ("ask", "job") and not a.account:
+    if a.step in ("ask", "job", "sound") and not a.account:
         sys.exit("whose short? set SHORT_ACCOUNT to the player's account id")
     try:
         if a.step == "fetch":
@@ -247,6 +274,8 @@ def main() -> None:
             sys.exit(answer(a.match, a.hint))
         elif a.step == "job":
             job(a.match, a.account)
+        elif a.step == "sound":
+            record(a.match, a.account)
         else:
             finish(a.match)
     except (LookupError, urllib.error.URLError) as err:

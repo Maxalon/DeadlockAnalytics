@@ -13,7 +13,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parents[1] / "clips"))
 
 from shorts import __main__ as shorts_main  # noqa: E402
-from shorts import between, chat, check, director, film, inspect, mend  # noqa: E402
+from shorts import between, chat, check, director, film, inspect, mend, sound  # noqa: E402
 from shorts.timeline import Event, Timeline, company, multi_kills, spans, standing  # noqa: E402
 
 
@@ -421,3 +421,66 @@ def test_in_between_pictures_move_the_world_but_not_the_panels():
         right = at(x).astype(int)
         assert np.abs(middle[:, 180:380] - right[:, 180:380]).mean() < 3  # the world, where it should be
         assert np.abs(middle[60:105, 60:120] - right[60:105, 60:120]).mean() < 2  # the number, unmoved
+
+
+def test_the_sound_is_recorded_in_real_time_with_room_around(tmp_path):
+    made = sound.job([(6400, 6528)], 7, "/demos/1.dem", "/output/short-1/sound")
+    assert made["defaults"]["audio"] is True and made["defaults"]["camera"]["target"] == {"account_id": 7}
+    assert made["videos"] == [
+        {
+            "name": "6336-6592",
+            "clip": {"start": "6336t", "end": "6592t"},
+            "output": "/output/short-1/sound/6336-6592.mp4",
+        }
+    ]
+
+
+def test_sound_that_is_there_and_whole_is_not_recorded_again(tmp_path, monkeypatch):
+    for name in ("6336-6592", "8000-8640", ".9000-9100.part0"):
+        (tmp_path / f"{name}.mp4").touch()
+    # the second one broke off after 2 of its 10 seconds
+    monkeypatch.setattr(sound, "length", lambda p: {"6336-6592": 4.0, "8000-8640": 2.0}[p.stem])
+    assert sound.missing([(6400, 6528), (8064, 8576), (8064, 8576)], tmp_path) == [(8064, 8576)]
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_every_sound_is_heard_at_its_moment(tmp_path):
+    """Two clips of 2 s, each with a beep half a second after it starts (1.5 s into its recording)."""
+    beep = "sine=f=880:r=48000:d=4,volume='if(between(t,1.5,1.6),1,0)':eval=frame"
+    for name in ("936-1192", "4936-5192"):
+        out = str(tmp_path / f"{name}.mp4")
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", beep, "-c:a", "aac", out], check=True)
+    clips = [("936-1192", (1000, 1128)), ("4936-5192", (5000, 5128))]
+    plays = 128 / 60  # 64 ticks a second, shown at 60
+    sound.lay(clips, [plays, plays], 2 * plays + 0.8, tmp_path, tmp_path / "sound.wav")
+    raw = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(tmp_path / "sound.wav"), "-ac", "1", "-f", "s16le", "-"],
+        capture_output=True,
+        check=True,
+    ).stdout
+    heard = np.abs(np.frombuffer(raw, np.int16).astype(int))
+    assert len(heard) / 48000 == pytest.approx(2 * plays + 0.8, abs=0.01)
+    assert heard.max() <= 32768 * sound.PEAK * 1.03
+    loud = np.flatnonzero(heard > 1000) / 48000
+    first, second = loud[loud < plays], loud[loud > plays]
+    slower = 64 / 60
+    for beeps, start in ((first, 0), (second, plays)):
+        assert beeps.min() == pytest.approx(start + 0.5 * slower, abs=0.03)
+        assert beeps.max() == pytest.approx(start + 0.6 * slower, abs=0.03)
+
+
+def test_quiet_clips_come_up_and_stay_quieter():
+    louds = [-38.0, -10.0, -24.0, float("-inf")]
+    after = [loud + gain for loud, gain in zip(louds, sound.gains(louds), strict=True)]
+    assert after[1] == -10 and -20 < after[0] < after[2] < -10
+    assert after[3] == float("-inf")
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_silence_is_not_passed_off_as_sound(tmp_path):
+    silence = "anullsrc=r=48000:d=4"
+    out = str(tmp_path / "936-1192.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", silence, "-c:a", "aac", out], check=True)
+    with pytest.raises(LookupError):
+        sound.lay([("936-1192", (1000, 1128))], [2.0], 2.8, tmp_path, tmp_path / "sound.wav")
+    assert not list(tmp_path.glob("sound*"))
