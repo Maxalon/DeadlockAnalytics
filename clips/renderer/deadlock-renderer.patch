@@ -27,6 +27,94 @@ index c183c2f..8ba4aa9 100644
  #undef I
      return NULL;
  }
+diff --git a/crates/renderer/src/capture/audio.rs b/crates/renderer/src/capture/audio.rs
+index 3d4f1c1..c12c34d 100644
+--- a/crates/renderer/src/capture/audio.rs
++++ b/crates/renderer/src/capture/audio.rs
+@@ -152,18 +152,41 @@ pub fn grid_start(estimates: &[u64]) -> Option<u64> {
+     u64::try_from((start + scale) / (2 * scale)).ok()
+ }
+ 
++/// The output start when the markers don't agree to a mix block, as at low frame rates, where a
++/// command can take effect some way into a frame: the middle estimate, if most of them lie within a
++/// video frame of it.
++pub fn middle_start(estimates: &[u64], fps: u32) -> Option<u64> {
++    let mut sorted = estimates.to_vec();
++    sorted.sort_unstable();
++    let middle = *sorted.get(sorted.len() / 2)?;
++    let near = sorted.iter().filter(|e| e.abs_diff(middle) <= sample_frames(1, fps)).count();
++    // the same half block earlier as in `grid_start`
++    (near * 2 > sorted.len()).then(|| middle.saturating_sub(MIX_BLOCK_FRAMES * u64::from(AUDIO_RATE) / MIX_RATE / 2))
++}
++
++/// Length of the blend from one piece of the recording to the next: 5 ms.
++const BLEND_FRAMES: u64 = AUDIO_RATE as u64 / 200;
++
+ /// Appends `count` sample frames of `raw` starting at `start` to `out` (zero-padded if the
+-/// recording is shorter).
+-pub async fn append(out: &mut tokio::fs::File, raw: &[u8], start: u64, count: u64) -> std::io::Result<()> {
+-    let begin = bytes(start).min(raw.len());
+-    let end = bytes(start + count).min(raw.len());
+-    let slice = raw.get(begin..end).unwrap_or_default();
+-    out.write_all(slice).await?;
+-    let missing = bytes(count).saturating_sub(slice.len());
+-    if missing > 0 {
+-        out.write_all(&vec![0u8; missing]).await?;
++/// recording is shorter). With `before`, it blends over from the recording at that place.
++pub async fn append(out: &mut tokio::fs::File, raw: &[u8], before: Option<u64>, start: u64, count: u64) -> std::io::Result<()> {
++    let piece = |start: u64, count: u64| {
++        let begin = bytes(start).min(raw.len());
++        let mut piece = raw.get(begin..bytes(start + count).min(raw.len())).unwrap_or_default().to_vec();
++        piece.resize(bytes(count), 0);
++        piece
++    };
++    let mut new = piece(start, count);
++    if let Some(before) = before {
++        let blend = BLEND_FRAMES.min(count);
++        let old = piece(before, blend);
++        for (i, (to, from)) in new.as_chunks_mut::<4>().0.iter_mut().zip(old.as_chunks::<4>().0).enumerate() {
++            #[allow(clippy::cast_precision_loss)]
++            let part = (i / CHANNELS as usize) as f32 / blend as f32;
++            *to = f32::from_le_bytes(*from).mul_add(1.0 - part, f32::from_le_bytes(*to) * part).to_le_bytes();
++        }
+     }
+-    Ok(())
++    out.write_all(&new).await
+ }
+ 
+ #[cfg(test)]
+@@ -205,16 +228,30 @@ mod tests {
+         assert_eq!(grid_start(&[]), None);
+     }
+ 
++    #[test]
++    fn scattered_markers_give_their_middle() {
++        let scattered = [184_907, 184_998, 185_189, 185_410, 186_194, 186_260];
++        assert_eq!(middle_start(&scattered, 30), Some(185_410 - 278));
++        assert_eq!(middle_start(&[1000, 50_000, 90_000], 30), None);
++        assert_eq!(middle_start(&[], 30), None);
++    }
++
+     #[tokio::test]
+     async fn append_pads_short_recordings() {
+         let dir = std::env::temp_dir().join(format!("dlr-audio-test-{}", std::process::id()));
+         std::fs::create_dir_all(&dir).unwrap();
+         let path = dir.join("out.f32");
+         let mut f = tokio::fs::File::create(&path).await.unwrap();
+-        append(&mut f, &raw(&[1.0, 2.0, 3.0, 4.0]), 1, 3).await.unwrap();
++        append(&mut f, &raw(&[1.0, 2.0, 3.0, 4.0]), None, 1, 3).await.unwrap();
+         f.flush().await.unwrap();
+         drop(f);
+         assert_eq!(std::fs::read(&path).unwrap(), raw(&[3.0, 4.0, 0.0, 0.0, 0.0, 0.0]));
++        // two sample frames, blended over from [1, 1] to [3, 3]
++        let mut f = tokio::fs::File::create(&path).await.unwrap();
++        append(&mut f, &raw(&[1.0, 1.0, 1.0, 1.0, 3.0, 3.0, 3.0, 3.0]), Some(0), 2, 2).await.unwrap();
++        f.flush().await.unwrap();
++        drop(f);
++        assert_eq!(std::fs::read(&path).unwrap(), raw(&[1.0, 1.0, 2.0, 2.0]));
+         std::fs::remove_dir_all(&dir).unwrap();
+     }
+ }
 diff --git a/crates/renderer/src/capture/ffmpeg.rs b/crates/renderer/src/capture/ffmpeg.rs
 index 1eb39d5..0414812 100644
 --- a/crates/renderer/src/capture/ffmpeg.rs
@@ -40,11 +128,152 @@ index 1eb39d5..0414812 100644
          .arg(fifo)
          .args(["-c:v", encoder, "-pix_fmt", "yuv420p", "-preset", preset]);
      match spec.encoder {
+diff --git a/crates/renderer/src/capture/lockstep.rs b/crates/renderer/src/capture/lockstep.rs
+index 3576d02..32ef01d 100644
+--- a/crates/renderer/src/capture/lockstep.rs
++++ b/crates/renderer/src/capture/lockstep.rs
+@@ -60,8 +60,11 @@ fn expected_window(markers: &[u64], fps: u32) -> u128 {
+     gaps.chain(std::iter::once(wrap)).map(|g| g * g).sum::<u128>() / block
+ }
+ 
+-/// Mean absolute thumbnail difference (0-255) that counts as the marker cut.
+-const MARKER_THRESHOLD: u32 = 24;
++/// Mean absolute thumbnail difference (0-255) that counts as the marker cut: at least this much, and
++/// several times what the picture changes by anyway. A fixed high value misses the sky behind a
++/// bright scene (ice, snow).
++const MARKER_THRESHOLD: u32 = 5;
++const MARKER_OVER_USUAL: u32 = 4;
+ 
+ fn thumb_diff(a: &[u8; 16], b: &[u8; 16]) -> u32 {
+     a.iter().zip(b).map(|(x, y)| u32::from(x.abs_diff(*y))).sum::<u32>() / 16
+@@ -104,12 +107,21 @@ impl Calibration {
+ 
+     /// The first frame showing the marker sent at present `sent` (a cut in the thumbnails).
+     fn marker_frame(&self, sent: u64) -> Option<u64> {
++        let usual = self.usual_change();
+         self.thumbs.windows(2).find_map(|w| {
+             let (&(prev_index, prev), &(index, thumb)) = (w.first()?, w.get(1)?);
+-            (index > sent && index <= sent + MARKER_FRAMES + 3 && prev_index + 1 == index && thumb_diff(&prev, &thumb) > MARKER_THRESHOLD).then_some(index)
++            let cut = thumb_diff(&prev, &thumb) >= MARKER_THRESHOLD.max(usual * MARKER_OVER_USUAL);
++            (index > sent && index <= sent + MARKER_FRAMES + 3 && prev_index + 1 == index && cut).then_some(index)
+         })
+     }
+ 
++    /// What the thumbnails change by from frame to frame (the median; markers are rare).
++    fn usual_change(&self) -> u32 {
++        let mut diffs: Vec<u32> = self.thumbs.windows(2).filter_map(|w| Some(thumb_diff(&w.first()?.1, &w.get(1)?.1))).collect();
++        diffs.sort_unstable();
++        diffs.get(diffs.len() / 2).copied().unwrap_or_default()
++    }
++
+     fn in_marker(&self, index: u64) -> bool {
+         self.markers.iter().any(|&m| (m..m + MARKER_FRAMES).contains(&index))
+     }
+@@ -166,6 +178,8 @@ pub struct Report {
+     /// Audio markers: the present at which each unmuted the game, and the first frame showing
+     /// its sky shot (`None` if no cut was found).
+     pub unmuted: Vec<(u64, Option<u64>)>,
++    /// When each audio marker was sent.
++    pub unmuted_at: Vec<tokio::time::Instant>,
+     /// Frames released later than their real-time slot, and by how much: the game stood still
+     /// while the sound clock went on, so later frames are this much later in the recording.
+     pub stalls: Vec<(u64, Duration)>,
+@@ -185,7 +199,7 @@ pub async fn run(listener: &UnixListener, vcon: &VConsole, ls: Lockstep<'_>, fir
+     let (mut stream, _) = tokio::time::timeout(ARM_TIMEOUT, listener.accept()).await.map_err(|_| CaptureError::NotArmed)?.map_err(CaptureError::Lockstep)?;
+     let (unmutes, unmuted_for) = ls.audio_markers.map_or_else(|| (Vec::new(), 0), |fps| audio_markers(fps, first_output_present));
+     let mut calibration = Calibration::new(std::iter::once(MARKER_AT).chain(unmutes.iter().copied()).collect());
+-    let mut report = Report { latency: None, moving_start: None, marker_sent: None, unmuted: Vec::new(), stalls: Vec::new() };
++    let mut report = Report { latency: None, moving_start: None, marker_sent: None, unmuted: Vec::new(), unmuted_at: Vec::new(), stalls: Vec::new() };
+     let mut shift = Duration::ZERO;
+     let last_unmute = unmutes.last().copied();
+     let mut warned = false;
+@@ -202,6 +216,7 @@ pub async fn run(listener: &UnixListener, vcon: &VConsole, ls: Lockstep<'_>, fir
+         commands.extend(ls.test_commands.iter().filter(|(at, _)| *at == present.index).map(|(_, c)| c.clone()));
+         if unmutes.contains(&present.index) {
+             commands.push(super::audio::UNMUTE.into());
++            report.unmuted_at.push(tokio::time::Instant::now());
+         } else if Some(present.index) < last_unmute && unmutes.iter().any(|u| present.index == u + unmuted_for) {
+             commands.push(super::audio::MUTE.into());
+         }
 diff --git a/crates/renderer/src/capture/mod.rs b/crates/renderer/src/capture/mod.rs
-index a4f162d..905ff53 100644
+index a4f162d..0eafecb 100644
 --- a/crates/renderer/src/capture/mod.rs
 +++ b/crates/renderer/src/capture/mod.rs
-@@ -200,9 +200,9 @@ async fn run(
+@@ -130,7 +130,7 @@ pub async fn capture(spec: &CaptureSpec<'_>, swapchain: Swapchain, vcon: &VConso
+ /// contains as extra time and which are cut out again.
+ async fn align_audio(spec: &CaptureSpec<'_>, recorder: audio::Recorder, report: Option<lockstep::Report>, out: AudioOut<'_>) -> Result<(), CaptureError> {
+     let report = report.ok_or(CaptureError::AudioSync("audio needs a lockstep capture"))?;
+-    let (Some(moving_start), Some(latency), Some(marker_sent)) = (report.moving_start, report.latency, report.marker_sent) else {
++    let (Some(moving_start), Some(latency)) = (report.moving_start, report.latency) else {
+         return Err(CaptureError::AudioSync("the calibration marker was not detected (increase `preroll`)"));
+     };
+     let fps = spec.encode.fps;
+@@ -141,20 +141,17 @@ async fn align_audio(spec: &CaptureSpec<'_>, recorder: audio::Recorder, report:
+     let stall = |present: u64| audio::duration_frames(report.stalled_until(present));
+     // the markers were recorded long ago (during the preroll); the clip's end may still be in flight
+     let raw = recorder.snapshot().await?;
+-    let mut onsets = Vec::with_capacity(report.unmuted.len());
+-    let mut from = 0;
+-    for _ in &report.unmuted {
+-        let onset = audio::find_onset(&raw, from).ok_or(CaptureError::AudioSync("no sound after an audio marker"))?;
+-        onsets.push(onset);
+-        from = onset + 1;
+-    }
+-    // where the first onset should roughly be by the wall clock (it comes later by the latency)
+-    let expected = audio::duration_frames(marker_sent - recorder.started());
+-    let (early, slack) = (audio::duration_frames(Duration::from_millis(50)), audio::duration_frames(MARKER_SLACK));
+-    let first_onset = onsets.first().copied().unwrap_or_default();
+-    if first_onset + early < expected || first_onset > expected + slack {
+-        return Err(CaptureError::AudioSync("the marker onset is far from where it should be (sound before the marker?)"));
+-    }
++    // Each marker's onset is looked for from when it was sent until the next one. A marker in a quiet
++    // moment has none, or a late one that the others outvote.
++    let sent: Vec<u64> = report.unmuted_at.iter().map(|&at| audio::duration_frames(at - recorder.started())).collect();
++    let onsets: Vec<Option<u64>> = sent
++        .iter()
++        .enumerate()
++        .map(|(i, &from)| {
++            let until = sent.get(i + 1).copied().unwrap_or(from + audio::duration_frames(MARKER_SLACK));
++            audio::find_onset(&raw, from).filter(|&onset| onset < until)
++        })
++        .collect();
+     // each marker's estimate of the sample frame where the output starts: its onset belongs to
+     // the first frame that shows its sky shot
+     let estimates: Vec<u64> = report
+@@ -162,12 +159,18 @@ async fn align_audio(spec: &CaptureSpec<'_>, recorder: audio::Recorder, report:
+         .iter()
+         .zip(&onsets)
+         .filter_map(|(&(_, frame), &onset)| {
+-            let frame = frame?;
++            let (frame, onset) = (frame?, onset?);
+             Some(onset + audio::sample_frames(first_output - frame, fps) + stall(first_output) - stall(frame))
+         })
+         .collect();
+-    tracing::debug!("audio markers {:?} (latency {latency}), onsets {onsets:?}, start estimates {estimates:?}", report.unmuted);
+-    let start = audio::grid_start(&estimates).ok_or(CaptureError::AudioSync("the audio markers disagree"))?;
++    tracing::debug!("sent {sent:?} audio markers {:?} (latency {latency}), onsets {onsets:?}, start estimates {estimates:?}", report.unmuted);
++    if estimates.len() < 2 {
++        return Err(CaptureError::AudioSync("no sound after the audio markers"));
++    }
++    let start = audio::grid_start(&estimates).or_else(|| audio::middle_start(&estimates, fps)).ok_or_else(|| {
++        tracing::warn!("audio markers {:?}, onsets {onsets:?}, start estimates {estimates:?}", report.unmuted);
++        CaptureError::AudioSync("the audio markers disagree")
++    })?;
+     let base = first_output;
+ 
+     // runs of output frames between stalls: (first output frame, extra recorded sample frames)
+@@ -185,7 +188,9 @@ async fn align_audio(spec: &CaptureSpec<'_>, recorder: audio::Recorder, report:
+             Some(&(next, _)) => audio::sample_frames(next, fps) - audio::sample_frames(frame, fps),
+             None => out.samples.saturating_sub(written),
+         };
+-        audio::append(out.out, &raw, start + extra + audio::sample_frames(frame, fps), len).await?;
++        // where the run before would have gone on: blended over, a cut doesn't click
++        let before = i.checked_sub(1).and_then(|p| runs.get(p)).map(|&(_, extra)| start + extra + audio::sample_frames(frame, fps));
++        audio::append(out.out, &raw, before, start + extra + audio::sample_frames(frame, fps), len).await?;
+         written += len;
+     }
+     Ok(())
+@@ -200,9 +205,9 @@ async fn run(
      drive: Drive<'_>,
  ) -> Result<Option<lockstep::Report>, CaptureError> {
      let dir = spec.capture_dir;
